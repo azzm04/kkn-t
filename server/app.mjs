@@ -1,0 +1,405 @@
+import express from 'express';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import multer from 'multer';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { openStore, now, hashPassword, checkPassword, digest } from './db.mjs';
+import { sendReport } from './reports.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MAX_FILE = 5 * 1024 * 1024;
+const fail = (status, message) => { const error = new Error(message); error.status = status; throw error; };
+const text = (value, label, max = 500, required = false) => {
+  if (value == null && !required) return '';
+  if (typeof value !== 'string' || value.length > max || (required && !value.trim())) fail(400, `${label} tidak valid (maksimal ${max} karakter).`);
+  return value.trim();
+};
+const integer = (value, label = 'ID') => {
+  if (!(typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0) fail(400, `${label} tidak valid.`);
+  return Number(value);
+};
+const list = (value, label) => {
+  let parsed = value;
+  if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch { fail(400, `${label} harus berupa array JSON.`); } }
+  if (!Array.isArray(parsed) || parsed.length > 1000) fail(400, `${label} tidak valid.`);
+  return [...new Set(parsed)];
+};
+const choice = (value, allowed, label) => allowed.includes(value) ? value : fail(400, `${label} tidak valid.`);
+const timestamp = (value, label) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) fail(400, `${label} harus tanggal ISO dengan zona waktu.`);
+  return new Date(value).toISOString();
+};
+const passwordValid = value => {
+  if (typeof value !== 'string' || value.length < 12 || value.length > 128) fail(400, 'Kata sandi harus 12–128 karakter.');
+  return value;
+};
+const privileged = user => user && ['superadmin', 'bph'].includes(user.role);
+const financeManager = user => user && (user.role === 'superadmin' || (user.role === 'bph' && /^Bendahara\b/i.test(user.bphTitle || '')));
+const manageActivity = (user, activity) => user && (privileged(user) || (activity.programId && user.coordinatorProgramIds.includes(activity.programId)));
+const approveActivity = (user, activity) => user && (user.role === 'superadmin' || user.id === activity.creatorId);
+const inspectActivity = (user, activity) => privileged(user) || user?.id === activity.creatorId;
+const eligible = (user, activity) => Boolean(user?.active && (activity.targetType === 'all' || (activity.targetType === 'division' && activity.targetIds.includes(user.division)) || (activity.targetType === 'program' && activity.targetIds.some(id => user.programIds.includes(id))) || (activity.targetType === 'members' && activity.targetIds.includes(user.id))));
+
+export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'data/runtime'), rosterPath = path.join(root, 'data/roster.json'), allowedOrigins } = {}) {
+  const store = openStore(dataDir, rosterPath);
+  const { db, user, users, get, all, insert, update, audit, atomic, unpack } = store;
+  const app = express();
+  app.locals.db = db;
+  app.locals.close = () => db.close();
+  app.disable('x-powered-by');
+  app.use(helmet({ contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'upgrade-insecure-requests': null } }, strictTransportSecurity: process.env.NODE_ENV === 'production' ? undefined : false }));
+  app.use(express.json({ limit: '128kb' }));
+  app.use(cookieParser());
+  const origins = new Set(allowedOrigins || (process.env.ALLOWED_ORIGINS || 'http://127.0.0.1:4311,http://localhost:4311,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173').split(',').map(x => x.trim()));
+  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: process.env.COOKIE_SECURE === 'true', path: '/' };
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.body === undefined) req.body = {};
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      if (req.get('sec-fetch-site') === 'cross-site' || (req.get('origin') && !origins.has(req.get('origin')))) return res.status(403).json({ error: 'Origin permintaan tidak diizinkan.' });
+    }
+    const token = req.cookies.kknt_session;
+    if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) {
+      const session = db.prepare('SELECT * FROM sessions WHERE token=? AND expires>?').get(digest(token), Date.now());
+      if (session) {
+        const current = user(session.userId);
+        if (current?.active) { req.user = current; req.sessionToken = digest(token); }
+      }
+    }
+    next();
+  });
+  const auth = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
+  const admin = (req, res, next) => req.user?.role === 'superadmin' ? next() : res.status(403).json({ error: 'Hanya superadmin yang diizinkan.' });
+  const changedPassword = (req, res, next) => req.user?.mustChangePassword ? res.status(403).json({ error: 'Ganti kata sandi sementara melalui Pengaturan terlebih dahulu.', code: 'PASSWORD_CHANGE_REQUIRED' }) : next();
+  const activity = id => get('activities', integer(id)) || fail(404, 'Kegiatan tidak ditemukan.');
+  const attendanceView = row => ({ ...row, userName: user(row.userId)?.name || row.userName, reviewerName: row.reviewerId ? user(row.reviewerId)?.name || row.reviewerName : null });
+  const activityView = (a, current) => {
+    const result = { ...a, creatorName: user(a.creatorId)?.name || a.creatorName };
+    // Individual invitation identities are not public organization metadata.
+    if (!current && result.targetType === 'members') result.targetIds = [];
+    if (current) {
+      result.canManage = Boolean(manageActivity(current, a));
+      result.canApprove = Boolean(approveActivity(current, a));
+      result.eligible = eligible(current, a);
+      const own = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, current.id));
+      result.myAttendance = own ? attendanceView(own) : null;
+    }
+    return result;
+  };
+  const programRows = () => {
+    const active = users().filter(u => u.active);
+    return db.prepare('SELECT * FROM programs ORDER BY id').all().map(p => ({ ...p, coordinatorName: active.filter(u => u.coordinatorProgramIds.includes(p.id)).map(u => u.name).join(', '), memberCount: active.filter(u => u.programIds.includes(p.id)).length, members: active.filter(u => u.programIds.includes(p.id)).map(u => u.name) }));
+  };
+  const programId = value => {
+    if (value === null || value === undefined || value === '') return null;
+    const id = integer(value, 'Program');
+    if (!db.prepare('SELECT id FROM programs WHERE id=?').get(id)) fail(400, 'Program tidak ditemukan.');
+    return id;
+  };
+  const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false, skipSuccessfulRequests: true, message: { error: 'Terlalu banyak percobaan masuk. Coba kembali dalam 15 menit.' } });
+  // A real hash makes unknown usernames perform the same costly password check.
+  const dummyPassword = hashPassword(randomBytes(24).toString('hex'));
+  app.get('/api/health', (req, res) => res.json({ ok: true }));
+  app.post('/api/auth/login', loginLimiter, (req, res) => {
+    const username = text(req.body.username, 'Username', 80, true).toLowerCase();
+    const password = req.body.password;
+    if (typeof password !== 'string' || !password.length || password.length > 128) fail(400, 'Kata sandi tidak valid.');
+    const row = db.prepare('SELECT * FROM users WHERE username=? COLLATE NOCASE').get(username);
+    const valid = checkPassword(password, row?.password || dummyPassword);
+    const current = unpack(row);
+    if (!valid || !current?.active) fail(401, 'Username atau kata sandi salah.');
+    const token = randomBytes(32).toString('hex');
+    db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
+    if (req.sessionToken) db.prepare('DELETE FROM sessions WHERE token=?').run(req.sessionToken);
+    db.prepare('INSERT INTO sessions(token,userId,expires) VALUES (?,?,?)').run(digest(token), current.id, Date.now() + 7 * 24 * 3600000);
+    res.cookie('kknt_session', token, { ...cookieOptions, maxAge: 7 * 24 * 3600000 }).json(current);
+  });
+  app.get('/api/auth/me', auth, (req, res) => res.json(req.user));
+  app.post('/api/auth/logout', (req, res) => {
+    if (req.sessionToken) db.prepare('DELETE FROM sessions WHERE token=?').run(req.sessionToken);
+    res.clearCookie('kknt_session', cookieOptions).json({ ok: true });
+  });
+  app.post('/api/auth/password', auth, (req, res) => {
+    const current = req.body.currentPassword;
+    if (typeof current !== 'string' || !current.length || current.length > 128) fail(400, 'Kata sandi saat ini tidak valid.');
+    const next = passwordValid(req.body.newPassword);
+    if (!checkPassword(current, db.prepare('SELECT password FROM users WHERE id=?').get(req.user.id).password)) fail(403, 'Kata sandi saat ini salah.');
+    if (current === next) fail(400, 'Gunakan kata sandi baru yang berbeda.');
+    atomic(() => {
+      db.prepare('UPDATE users SET password=? WHERE id=?').run(hashPassword(next), req.user.id);
+      update('users', req.user.id, { ...req.user, mustChangePassword: false, updatedAt: now() });
+      db.prepare('DELETE FROM sessions WHERE userId=? AND token<>?').run(req.user.id, req.sessionToken);
+      audit(req.user.id, 'password.change', 'user', req.user.id);
+    });
+    res.json({ ok: true });
+  });
+  app.get('/api/participants', auth, (req, res) => {
+    if (!privileged(req.user) && !req.user.coordinatorProgramIds.length) fail(403, 'Hanya pengelola kegiatan dapat memilih peserta.');
+    res.json(users().filter(u => u.active).map(({ id, name, division, programIds }) => ({ id, name, division, programIds })));
+  });
+  app.get('/api/programs', (req, res) => res.json(programRows()));
+  app.get('/api/activities', (req, res) => res.json(all('activities').map(a => activityView(a, req.user))));
+  app.get('/api/activities/:id', (req, res) => res.json(activityView(activity(req.params.id), req.user)));
+  app.get('/api/public/overview', (req, res) => {
+    const active = users().filter(u => u.active);
+    const programs = programRows();
+    const activities = all('activities').map(a => activityView(a, null));
+    res.json({ memberCount: active.length, programCount: programs.length, activityCount: activities.length, divisions: [...new Set(active.map(u => u.division).filter(Boolean))], members: active.map(u => ({ name: u.name, title: u.bphTitle || u.title || 'Anggota', division: u.division })), programs, activities });
+  });
+  function editableActivity(body, old = {}) {
+    const source = { ...old, ...body };
+    const result = {
+      title: text(source.title, 'Judul', 200, true), description: text(source.description, 'Deskripsi', 10000),
+      type: choice(source.type, ['rapat', 'proker'], 'Jenis kegiatan'), programId: programId(source.programId),
+      location: text(source.location, 'Lokasi', 300, true), startsAt: timestamp(source.startsAt, 'Waktu mulai'), endsAt: timestamp(source.endsAt, 'Waktu selesai'),
+      notes: text(source.notes, 'Notulensi', 20000), targetType: choice(source.targetType, ['all', 'division', 'program', 'members'], 'Target'), targetIds: list(source.targetIds ?? [], 'Target')
+    };
+    if (Date.parse(result.endsAt) < Date.parse(result.startsAt)) fail(400, 'Waktu selesai harus setelah waktu mulai.');
+    if (result.type === 'proker' && !result.programId) fail(400, 'Kegiatan proker wajib memilih program.');
+    if (result.targetType === 'all') result.targetIds = [];
+    else {
+      if (!result.targetIds.length) fail(400, 'Pilih setidaknya satu target.');
+      if (result.targetType === 'program') {
+        result.targetIds = result.targetIds.map(programId);
+        if (result.targetIds.includes(null)) fail(400, 'Program target tidak valid.');
+      }
+      if (result.targetType === 'members') result.targetIds = result.targetIds.map(id => { const u = user(integer(id)); if (!u?.active) fail(400, 'Anggota target tidak ditemukan atau tidak aktif.'); return u.id; });
+      if (result.targetType === 'division') { const divisions = new Set(users().map(u => u.division).filter(Boolean)); if (result.targetIds.some(v => !divisions.has(v))) fail(400, 'Divisi target tidak ditemukan.'); }
+    }
+    return result;
+  }
+  app.post('/api/activities', auth, changedPassword, (req, res) => {
+    const data = editableActivity(req.body);
+    if (!manageActivity(req.user, data)) fail(403, 'Hanya BPH atau koordinator program terkait dapat membuat kegiatan.');
+    const result = atomic(() => {
+      const saved = insert('activities', { ...data, creatorId: req.user.id, creatorName: req.user.name, createdAt: now(), updatedAt: now() });
+      audit(req.user.id, 'activity.create', 'activity', saved.id);
+      return saved;
+    });
+    res.status(201).json(activityView(result, req.user));
+  });
+  app.patch('/api/activities/:id', auth, changedPassword, (req, res) => {
+    const old = activity(req.params.id);
+    if (!manageActivity(req.user, old)) fail(403, 'Tidak berhak mengubah kegiatan ini.');
+    const data = editableActivity(req.body, old);
+    if (!manageActivity(req.user, data)) fail(403, 'Tidak berhak mengelola program tujuan.');
+    const result = atomic(() => { const saved = update('activities', old.id, { ...old, ...data, updatedAt: now() }); audit(req.user.id, 'activity.update', 'activity', old.id, { before: old, after: saved }); return saved; });
+    res.json(activityView(result, req.user));
+  });
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 3, fields: 20, fieldSize: 100000, parts: 24 } });
+  function validateFile(file, allowPDF = false) {
+    const bytes = file.buffer;
+    let mime;
+    if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) mime = 'image/png';
+    else if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = 'image/jpeg';
+    else if (allowPDF && bytes.length >= 5 && bytes.subarray(0, 5).toString() === '%PDF-') mime = 'application/pdf';
+    if (!mime) fail(400, allowPDF ? 'Bukti harus JPG, PNG, atau PDF yang valid.' : 'Foto harus JPG atau PNG yang valid.');
+    return { name: path.basename(file.originalname).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 180) || 'lampiran', mime, bytes };
+  }
+  function saveFile(file, kind, entityId) {
+    return Number(db.prepare('INSERT INTO files(kind,entityId,name,mime,bytes) VALUES (?,?,?,?,?)').run(kind, entityId, file.name, file.mime, file.bytes).lastInsertRowid);
+  }
+  app.get('/api/activities/:id/attendance', auth, (req, res) => {
+    const a = activity(req.params.id);
+    const rows = db.prepare('SELECT id,data FROM attendance WHERE activityId=? ORDER BY id').all(a.id).map(unpack);
+    res.json(rows.filter(row => inspectActivity(req.user, a) || row.userId === req.user.id).map(attendanceView));
+  });
+  app.get('/api/attendance/mine', auth, (req, res) => res.json(db.prepare('SELECT id,data FROM attendance WHERE userId=? ORDER BY id DESC').all(req.user.id).map(unpack).map(row => ({ ...attendanceView(row), activityTitle: get('activities', row.activityId)?.title }))));
+  app.post('/api/activities/:id/attendance', auth, changedPassword, upload.single('photo'), (req, res) => {
+    const a = activity(req.params.id);
+    const overriding = req.body.overrideUserId !== undefined || req.body.overrideReason !== undefined;
+    let attendee = req.user;
+    let overrideReason = '';
+    if (overriding) {
+      if (req.user.role !== 'superadmin') fail(403, 'Override hanya untuk superadmin.');
+      overrideReason = text(req.body.overrideReason, 'Alasan override', 2000, true);
+      attendee = user(integer(req.body.overrideUserId)) || fail(404, 'Anggota tidak ditemukan.');
+    }
+    if (!eligible(attendee, a)) fail(403, 'Anggota bukan peserta kegiatan ini.');
+    if (Date.now() < Date.parse(a.startsAt)) fail(400, 'Absensi belum dibuka.');
+    if (Date.now() > Date.parse(a.endsAt) + 48 * 3600000 && !overriding) fail(400, 'Batas absensi 48 jam setelah kegiatan telah berakhir.');
+    const kind = choice(req.body.kind, ['hadir', 'izin', 'sakit'], 'Keterangan kehadiran');
+    const reason = text(req.body.reason, 'Alasan', 2000, kind !== 'hadir');
+    if (kind === 'hadir' && !req.file) fail(400, 'Foto wajib untuk kehadiran.');
+    const photo = req.file ? validateFile(req.file) : null;
+    const existing = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, attendee.id));
+    if (existing && existing.status !== 'rejected') fail(409, 'Absensi sudah dikirim.');
+    const result = atomic(() => {
+      const data = { activityId: a.id, userId: attendee.id, userName: attendee.name, kind, reason, status: 'pending', photoId: null, submittedAt: now(), reviewedAt: null, reviewerId: null, reviewerName: null, rejectionReason: null };
+      let id = existing?.id;
+      if (id) db.prepare("DELETE FROM files WHERE kind='attendance' AND entityId=?").run(id);
+      else id = Number(db.prepare('INSERT INTO attendance(activityId,userId,data) VALUES (?,?,?)').run(a.id, attendee.id, JSON.stringify(data)).lastInsertRowid);
+      if (photo) data.photoId = saveFile(photo, 'attendance', id);
+      const saved = update('attendance', id, data);
+      audit(req.user.id, overriding ? 'attendance.override' : (existing ? 'attendance.resubmit' : 'attendance.submit'), 'attendance', id, { userId: attendee.id, overrideReason: overrideReason || undefined, previous: existing || undefined });
+      return saved;
+    });
+    res.status(201).json(attendanceView(result));
+  });
+  app.patch('/api/attendance/:id/review', auth, changedPassword, (req, res) => {
+    const old = get('attendance', integer(req.params.id)) || fail(404, 'Absensi tidak ditemukan.');
+    const a = activity(old.activityId);
+    if (!approveActivity(req.user, a)) fail(403, 'Hanya pembuat kegiatan atau superadmin dapat meninjau.');
+    const status = choice(req.body.status, ['approved', 'rejected'], 'Status');
+    const self = old.userId === req.user.id;
+    if (self && req.user.role !== 'superadmin') fail(403, 'Tidak boleh menyetujui atau meninjau absensi sendiri.');
+    const reason = text(req.body.reason, 'Alasan', 2000, status === 'rejected' || self);
+    if (old.status !== 'pending') fail(409, 'Hanya absensi menunggu yang dapat ditinjau.');
+    const result = atomic(() => {
+      const saved = update('attendance', old.id, { ...old, status, reviewedAt: now(), reviewerId: req.user.id, reviewerName: req.user.name, rejectionReason: status === 'rejected' ? reason : null });
+      audit(req.user.id, self ? 'attendance.review.override' : 'attendance.review', 'attendance', old.id, { before: old.status, status, reason }); return saved;
+    });
+    res.json(attendanceView(result));
+  });
+  app.get('/api/files/:id', auth, (req, res) => {
+    const file = db.prepare('SELECT * FROM files WHERE id=?').get(integer(req.params.id)) || fail(404, 'Berkas tidak ditemukan.');
+    if (file.kind === 'attendance') {
+      const row = get('attendance', file.entityId);
+      if (!row || !(row.userId === req.user.id || inspectActivity(req.user, activity(row.activityId)))) fail(403, 'Tidak berhak mengakses bukti absensi ini.');
+    } else if (file.kind !== 'finance' || !get('transactions', file.entityId)) fail(404, 'Berkas tidak ditemukan.');
+    res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.attachment(file.name).type(file.mime).send(Buffer.from(file.bytes));
+  });
+
+  const transactionView = row => ({ ...row, createdByName: user(row.createdBy)?.name || row.createdByName, files: db.prepare("SELECT id,name FROM files WHERE kind='finance' AND entityId=? ORDER BY id").all(row.id) });
+  app.get('/api/finance', auth, (req, res) => {
+    const transactions = all('transactions').map(transactionView);
+    const income = transactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+    const expense = transactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
+    res.json({ income, expense, balance: income - expense, transactions, canManage: Boolean(financeManager(req.user)) });
+  });
+  const financeAccess = (req, res, next) => financeManager(req.user) ? next() : res.status(403).json({ error: 'Hanya bendahara atau superadmin dapat mengelola anggaran.' });
+  function financeWrite(req, res) {
+    const old = req.params.id ? get('transactions', integer(req.params.id)) || fail(404, 'Transaksi tidak ditemukan.') : null;
+    const source = { ...old, ...req.body };
+    const data = { type: choice(source.type, ['income', 'expense'], 'Jenis transaksi'), amount: integer(source.amount, 'Nominal'), title: text(source.title, 'Judul', 200, true), category: text(source.category, 'Kategori', 100, true), date: text(source.date, 'Tanggal', 10, true), programId: programId(source.programId), notes: text(source.notes, 'Catatan', 10000) };
+    if (!/^\d{4}-\d\d-\d\d$/.test(data.date) || !Number.isFinite(Date.parse(data.date)) || new Date(data.date).toISOString().slice(0, 10) !== data.date) fail(400, 'Tanggal transaksi tidak valid.');
+    const total = all('transactions').filter(t => t.id !== old?.id && t.type === data.type).reduce((sum, t) => sum + BigInt(t.amount), BigInt(data.amount));
+    if (total > BigInt(Number.MAX_SAFE_INTEGER)) fail(400, 'Total transaksi melampaui batas nominal aman.');
+    const incoming = (req.files || []).map(f => validateFile(f, true));
+    const removing = list(req.body.removeFileIds ?? [], 'Berkas dihapus').map(id => integer(id));
+    const existing = old ? transactionView(old).files : [];
+    if (removing.some(id => !existing.some(f => f.id === id))) fail(400, 'Berkas bukan milik transaksi ini.');
+    if (existing.length - removing.length + incoming.length > 3) fail(400, 'Maksimal 3 bukti per transaksi.');
+    const result = atomic(() => {
+      const updatedAt = new Date(Math.max(Date.now(), old ? Date.parse(old.updatedAt) + 1 : 0)).toISOString();
+      const payload = { ...old, ...data, updatedAt, createdAt: old?.createdAt || now(), createdBy: old?.createdBy || req.user.id, createdByName: old?.createdByName || req.user.name };
+      const saved = old ? update('transactions', old.id, payload) : insert('transactions', payload);
+      for (const id of removing) db.prepare('DELETE FROM files WHERE id=?').run(id);
+      for (const file of incoming) saveFile(file, 'finance', saved.id);
+      const view = transactionView(saved);
+      audit(req.user.id, old ? 'finance.update' : 'finance.create', 'finance', saved.id, { before: old ? { ...old, files: existing } : null, after: view });
+      return view;
+    });
+    res.status(old ? 200 : 201).json(result);
+  }
+  app.post('/api/finance', auth, changedPassword, financeAccess, upload.array('receipts', 3), financeWrite);
+  app.patch('/api/finance/:id', auth, changedPassword, financeAccess, upload.array('receipts', 3), financeWrite);
+  const auditRows = where => db.prepare(`SELECT a.*,u.data AS actorData FROM audit a LEFT JOIN users u ON u.id=a.actorId ${where} ORDER BY a.id DESC LIMIT 500`).all().map(({ actorData, details, ...row }) => ({ ...row, actorName: actorData ? JSON.parse(actorData).name : null, details: JSON.parse(details) }));
+  app.get('/api/finance/audit', auth, (req, res) => { if (!privileged(req.user)) fail(403, 'Hanya BPH atau superadmin dapat melihat audit.'); res.json(auditRows("WHERE a.entityType='finance'")); });
+  app.get('/api/audit', auth, admin, (req, res) => res.json(auditRows('')));
+
+  function editableUser(body, old = {}) {
+    const source = { ...old, ...body };
+    const role = choice(source.role, ['superadmin', 'bph', 'member'], 'Peran');
+    const username = text(source.username, 'Username', 80, true).toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{2,79}$/.test(username)) fail(400, 'Username harus 3–80 huruf kecil, angka, titik, garis bawah, atau tanda hubung.');
+    const programIds = list(source.programIds ?? [], 'Keanggotaan program').map(programId);
+    const coordinatorProgramIds = list(source.coordinatorProgramIds ?? [], 'Koordinator program').map(programId);
+    if ([...programIds, ...coordinatorProgramIds].includes(null)) fail(400, 'Program tidak valid.');
+    if (coordinatorProgramIds.some(id => !programIds.includes(id))) fail(400, 'Koordinator harus menjadi anggota program terkait.');
+    const bphTitle = role === 'bph' ? text(source.bphTitle, 'Jabatan BPH', 100, true) : null;
+    if (role === 'bph' && !['Ketua KKN', 'Wakil Ketua KKN', 'Sekretaris 1', 'Sekretaris 2', 'Bendahara 1', 'Bendahara 2'].includes(bphTitle)) fail(400, 'Jabatan BPH tidak valid.');
+    const division = source.division ? text(source.division, 'Divisi', 100) : null;
+    if (division && !['Divisi Acara', 'Divisi HUMAS', 'Divisi PDD', 'Divisi Logistik'].includes(division)) fail(400, 'Divisi tidak valid.');
+    if (source.active !== undefined && typeof source.active !== 'boolean') fail(400, 'Status aktif tidak valid.');
+    return { name: text(source.name, 'Nama', 200, true), username, role, bphTitle, division, programIds, coordinatorProgramIds, active: source.active ?? true };
+  }
+  app.get('/api/users', auth, admin, (req, res) => res.json(users()));
+  app.post('/api/users', auth, changedPassword, admin, (req, res) => {
+    const data = editableUser(req.body);
+    const password = hashPassword(passwordValid(req.body.password));
+    if (db.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE').get(data.username)) fail(409, 'Username telah digunakan.');
+    const result = atomic(() => {
+      const payload = { ...data, title: data.bphTitle || 'Anggota', mustChangePassword: true, createdAt: now(), updatedAt: now() };
+      const id = Number(db.prepare('INSERT INTO users(username,password,data) VALUES (?,?,?)').run(data.username, password, JSON.stringify(payload)).lastInsertRowid);
+      audit(req.user.id, 'user.create', 'user', id, { ...data }); return user(id);
+    });
+    res.status(201).json(result);
+  });
+  app.patch('/api/users/:id', auth, changedPassword, admin, (req, res) => {
+    const old = user(integer(req.params.id)) || fail(404, 'Pengguna tidak ditemukan.');
+    const data = editableUser(req.body, old);
+    if (old.role === 'superadmin' && old.active && (data.role !== 'superadmin' || !data.active) && users().filter(u => u.active && u.role === 'superadmin').length <= 1) fail(400, 'Superadmin aktif terakhir tidak dapat dinonaktifkan atau diturunkan.');
+    const collision = db.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE AND id<>?').get(data.username, old.id);
+    if (collision) fail(409, 'Username telah digunakan.');
+    const saved = atomic(() => {
+      db.prepare('UPDATE users SET username=? WHERE id=?').run(data.username, old.id);
+      const result = update('users', old.id, { ...old, ...data, title: data.bphTitle || (old.role !== 'bph' && old.division === data.division ? old.title : 'Anggota'), updatedAt: now() });
+      if (!data.active) db.prepare('DELETE FROM sessions WHERE userId=?').run(old.id);
+      audit(req.user.id, 'user.update', 'user', old.id, { before: old, after: result }); return result;
+    });
+    res.json(saved);
+  });
+  app.post('/api/users/:id/reset-password', auth, changedPassword, admin, (req, res) => {
+    const old = user(integer(req.params.id)) || fail(404, 'Pengguna tidak ditemukan.');
+    const password = hashPassword(passwordValid(req.body.newPassword));
+    atomic(() => {
+      db.prepare('UPDATE users SET password=? WHERE id=?').run(password, old.id);
+      update('users', old.id, { ...old, mustChangePassword: true, updatedAt: now() });
+      db.prepare('DELETE FROM sessions WHERE userId=?').run(old.id);
+      audit(req.user.id, 'password.reset', 'user', old.id);
+    });
+    res.json({ ok: true });
+  });
+
+  const exportFormat = req => choice(req.query.format || 'xlsx', ['xlsx', 'pdf'], 'Format');
+  app.get('/api/export/attendance', auth, async (req, res) => {
+    const format = exportFormat(req);
+    const event = req.query.activityId ? activity(req.query.activityId) : null;
+    let subjectId = req.query.userId ? integer(req.query.userId) : null;
+    const wide = privileged(req.user) || (event && event.creatorId === req.user.id);
+    if (!wide) {
+      if (subjectId && subjectId !== req.user.id) fail(403, 'Hanya dapat mengunduh absensi sendiri.');
+      subjectId = req.user.id;
+    }
+    if (subjectId && !user(subjectId)) fail(404, 'Pengguna tidak ditemukan.');
+    const rows = [];
+    const activities = event ? [event] : all('activities');
+    for (const a of activities) {
+      const submitted = db.prepare('SELECT id,data FROM attendance WHERE activityId=?').all(a.id).map(unpack);
+      const ids = event ? [...new Set([...users().filter(u => eligible(u, a)).map(u => u.id), ...submitted.map(r => r.userId)])] : submitted.map(r => r.userId);
+      for (const id of ids) {
+        if (subjectId && id !== subjectId) continue;
+        const row = submitted.find(r => r.userId === id);
+        rows.push({ activity: a.title, user: user(id)?.name || row?.userName, kind: row?.kind || '-', status: row?.status || 'belum mengisi', confirmed: row?.status === 'approved' ? row.kind : '-', reason: row?.reason || '', submitted: row?.submittedAt || '', reviewed: row?.reviewedAt || '', reviewer: row?.reviewerId ? user(row.reviewerId)?.name : '', rejection: row?.rejectionReason || '' });
+      }
+    }
+    await sendReport(res, format, 'rekap-absensi', 'Rekap Absensi', [['Kegiatan', 'activity', 35], ['Nama', 'user', 35], ['Pengajuan', 'kind'], ['Status Persetujuan', 'status'], ['Kehadiran Terverifikasi', 'confirmed'], ['Alasan', 'reason', 40], ['Dikirim (UTC)', 'submitted', 28], ['Ditinjau (UTC)', 'reviewed', 28], ['Peninjau', 'reviewer', 30], ['Alasan Penolakan', 'rejection', 40]], rows);
+  });
+  app.get('/api/export/finance', auth, async (req, res) => {
+    const format = exportFormat(req);
+    const filter = req.query.programId ? programId(req.query.programId) : null;
+    const programs = programRows();
+    const rows = all('transactions').filter(t => !filter || t.programId === filter).map(t => ({ ...t, program: programs.find(p => p.id === t.programId)?.name || 'Umum', createdByName: user(t.createdBy)?.name || t.createdByName }));
+    await sendReport(res, format, 'rekap-anggaran', 'Rekap Anggaran', [['Tanggal', 'date'], ['Jenis', 'type'], ['Judul', 'title', 40], ['Kategori', 'category'], ['Nominal (IDR)', 'amount'], ['Program', 'program', 35], ['Catatan', 'notes', 40], ['Diperbarui (UTC)', 'updatedAt', 28], ['Dicatat oleh', 'createdByName', 30]], rows);
+  });
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
+  app.use(express.static(path.join(root, 'dist'), { index: false, dotfiles: 'deny' }));
+  app.get('/{*path}', (req, res, next) => {
+    if (!req.accepts('html')) return next();
+    res.sendFile(path.join(root, 'dist/index.html'), error => { if (error) next(error); });
+  });
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof multer.MulterError) return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Ukuran berkas maksimal 5 MiB.' : 'Jumlah berkas atau field unggahan tidak valid.' });
+    const status = error.status >= 400 && error.status < 600 ? error.status : 500;
+    if (status === 500) console.error('Backend error:', error.code || error.name);
+    res.status(status).json({ error: status === 500 ? 'Terjadi kesalahan internal.' : error.message });
+  });
+  return app;
+}

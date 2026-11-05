@@ -1,0 +1,419 @@
+import React, { useEffect, useRef, useState, Component } from "react";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Link,
+  NavLink,
+  Outlet,
+  Navigate,
+  useLocation,
+} from "react-router-dom";
+import {
+  Menu,
+  X,
+  ArrowUpRight,
+  LayoutDashboard,
+  ClipboardCheck,
+  Wallet,
+  Users,
+  Settings,
+  LogOut,
+  CalendarDays,
+  Sprout,
+  FileClock,
+  ArrowLeft,
+  Leaf,
+} from "lucide-react";
+import {
+  Auth,
+  api,
+  Logo,
+  Button,
+  Loading,
+  ErrorNotice,
+  useAuth,
+  initial,
+  Empty,
+  ActionLink,
+} from "./lib";
+import { Landing, Programs, Organization } from "./Public";
+import { Activities, ActivityDetail, ActivityEditor } from "./Activities";
+import { Dashboard, MyAttendance, Login } from "./Workspace";
+import { Finance, FinanceEditor } from "./Finance";
+import {
+  Users as UserList,
+  UserEditor,
+  Settings as AccountSettings,
+  Audit,
+} from "./Admin";
+
+function RouteFocus() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const titleMap = {
+      "/": "Beranda",
+      "/struktur": "Struktur tim",
+      "/proker": "Program kerja",
+      "/kegiatan": "Kegiatan",
+      "/login": "Masuk",
+      "/app": "Ruang tim",
+      "/app/absensi": "Kehadiran saya",
+      "/app/anggaran": "Keuangan",
+      "/app/pengguna": "Anggota & akses",
+      "/app/pengaturan": "Pengaturan",
+    };
+    document.title = `${titleMap[pathname] || "Ruang kolaborasi"} · KKNT Pak Bima`;
+  }, [pathname]);
+  return null;
+}
+function Drawer({ children, buttonLabel = "Buka navigasi" }) {
+  const ref = useRef(),
+    location = useLocation();
+  useEffect(() => {
+    ref.current?.close();
+  }, [location.pathname]);
+  return (
+    <>
+      <button
+        className="icon-button mobile-menu-button"
+        aria-label={buttonLabel}
+        onClick={() => ref.current.showModal()}
+      >
+        <Menu size={22} />
+      </button>
+      <dialog
+        ref={ref}
+        aria-label="Navigasi"
+        className="mobile-drawer"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        <div className="drawer-inner">
+          <div className="drawer-heading">
+            <Logo />
+            <button
+              className="icon-button"
+              aria-label="Tutup navigasi"
+              onClick={() => ref.current.close()}
+            >
+              <X size={23} />
+            </button>
+          </div>
+          {children}
+        </div>
+      </dialog>
+    </>
+  );
+}
+function PublicLinks() {
+  const { user } = useAuth();
+  return (
+    <>
+      <NavLink to="/" end>
+        Beranda
+      </NavLink>
+      <NavLink to="/struktur">Struktur tim</NavLink>
+      <NavLink to="/proker">Program kerja</NavLink>
+      <NavLink to="/kegiatan">Kegiatan</NavLink>
+      <Link className="button nav-login" to={user ? "/app" : "/login"}>
+        {user ? "Ruang tim" : "Masuk anggota"}
+        <ArrowUpRight size={16} />
+      </Link>
+    </>
+  );
+}
+function PublicLayout() {
+  return (
+    <>
+      <a className="skip-link" href="#main">
+        Lewati ke konten
+      </a>
+      <header className="public-header">
+        <div className="wrap header-inner">
+          <Logo />
+          <nav className="public-nav" aria-label="Navigasi utama">
+            <PublicLinks />
+          </nav>
+          <Drawer>
+            <nav className="drawer-nav" aria-label="Navigasi seluler">
+              <PublicLinks />
+            </nav>
+          </Drawer>
+        </div>
+      </header>
+      <main id="main">
+        <Outlet />
+      </main>
+      <footer className="public-footer">
+        <div className="wrap footer-top">
+          <div>
+            <Logo />
+            <p>
+              Merawat kebersamaan.
+              <br />
+              Menggerakkan pengabdian.
+            </p>
+          </div>
+          <div className="footer-links">
+            <Link to="/struktur">Struktur tim</Link>
+            <Link to="/proker">Program kerja</Link>
+            <Link to="/kegiatan">Kegiatan</Link>
+            <Link to="/app">
+              Ruang anggota <ArrowUpRight size={15} />
+            </Link>
+          </div>
+          <span className="footer-symbol">
+            <Sprout size={50} strokeWidth={1} />
+          </span>
+        </div>
+        <div className="wrap footer-bottom">
+          <span>KKNT Pak Bima</span>
+          <span>Dibangun untuk berkolaborasi, bertumbuh bersama.</span>
+          <span>RUANG BERSAMA, CERITA KITA.</span>
+        </div>
+      </footer>
+    </>
+  );
+}
+function Protected({ admin = false }) {
+  const { user, loading } = useAuth(),
+    location = useLocation();
+  if (loading) return <Loading />;
+  if (!user)
+    return (
+      <Navigate
+        replace
+        to={`/login?next=${encodeURIComponent(location.pathname)}`}
+      />
+    );
+  if (user.mustChangePassword && location.pathname !== "/app/pengaturan")
+    return <Navigate replace to="/app/pengaturan" />;
+  if (admin && user.role !== "superadmin")
+    return (
+      <Empty
+        title="Ruang khusus superadmin."
+        text="Akun Anda tidak memiliki akses untuk mengelola anggota."
+      >
+        <ActionLink to="/app">Kembali ke ringkasan</ActionLink>
+      </Empty>
+    );
+  return <Outlet />;
+}
+function SidebarContent() {
+  const { user, setUser } = useAuth(),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const items = [
+    [LayoutDashboard, "Ringkasan", "/app"],
+    [CalendarDays, "Kegiatan", "/kegiatan"],
+    [ClipboardCheck, "Kehadiran saya", "/app/absensi"],
+    [Wallet, "Keuangan", "/app/anggaran"],
+    [Sprout, "Program kerja", "/proker"],
+  ];
+  async function logout() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/logout", { method: "POST" });
+      setUser(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="sidebar-label">RUANG TIM</div>
+      <nav className="sidebar-nav" aria-label="Navigasi ruang tim">
+        {items.map(([Icon, label, path]) => (
+          <NavLink end={path === "/app"} to={path} key={path}>
+            <Icon size={19} />
+            {label}
+          </NavLink>
+        ))}
+        {user.role === "superadmin" && (
+          <>
+            <div className="sidebar-label">ADMINISTRASI</div>
+            <NavLink to="/app/pengguna">
+              <Users size={19} />
+              Anggota & akses
+            </NavLink>
+            <NavLink to="/app/audit">
+              <FileClock size={19} />
+              Log audit
+            </NavLink>
+          </>
+        )}
+        <NavLink to="/app/pengaturan">
+          <Settings size={19} />
+          Pengaturan
+        </NavLink>
+      </nav>
+      <div className="sidebar-bottom">
+        <Link className="back-to-site" to="/">
+          <ArrowLeft size={17} /> Ke halaman publik
+        </Link>
+        <div className="sidebar-user">
+          <span className="avatar">{initial(user.name)}</span>
+          <div>
+            <strong>{user.name}</strong>
+            <small>
+              {user.bphTitle ||
+                (user.role === "superadmin"
+                  ? "Superadmin"
+                  : user.role === "bph"
+                    ? "Pengurus"
+                    : "Anggota tim")}
+            </small>
+          </div>
+        </div>
+        <ErrorNotice message={error} />
+        <button className="logout-button" onClick={logout} disabled={busy}>
+          <LogOut size={18} />
+          {busy ? "Keluar…" : "Keluar akun"}
+        </button>
+      </div>
+    </>
+  );
+}
+function AppLayout() {
+  const { user } = useAuth();
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#workspace-main">
+        Lewati ke konten
+      </a>
+      <aside className="app-sidebar">
+        <Logo />
+        <SidebarContent />
+      </aside>
+      <div className="app-main">
+        <header className="app-topbar">
+          <div className="app-topbar-start">
+            <Drawer>
+              <SidebarContent />
+            </Drawer>
+            <span className="topbar-breadcrumb">
+              Ruang anggota <span>/</span> KKNT Pak Bima
+            </span>
+          </div>
+          <Link className="topbar-profile" to="/app/pengaturan">
+            <span className="session-dot" />
+            <span>Akun pribadi</span>
+            <span className="avatar">{initial(user.name)}</span>
+          </Link>
+        </header>
+        <main className="workspace-content" id="workspace-main">
+          <Outlet />
+        </main>
+        <footer className="workspace-footer">
+          <Leaf size={14} /> KKNT Pak Bima{" "}
+          <span>Kolaborasi yang tertata. Pengabdian yang bermakna.</span>
+        </footer>
+      </div>
+    </div>
+  );
+}
+class ErrorBoundary extends Component {
+  state = { error: false };
+  static getDerivedStateFromError() {
+    return { error: true };
+  }
+  componentDidCatch(e) {
+    console.error("UI render error", e);
+  }
+  render() {
+    return this.state.error ? (
+      <div className="wrap page-public">
+        <Empty
+          title="Halaman belum dapat ditampilkan."
+          text="Muat ulang halaman untuk mencoba kembali. Perubahan yang belum dikirim tidak tersimpan."
+        >
+          <Button onClick={() => location.reload()}>Muat ulang</Button>
+        </Empty>
+      </div>
+    ) : (
+      this.props.children
+    );
+  }
+}
+export default function App() {
+  const [user, setUser] = useState(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState("");
+  useEffect(() => {
+    api("/auth/me")
+      .then(setUser)
+      .catch((e) => {
+        if (e.status !== 401) setError(e.message);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+  return (
+    <ErrorBoundary>
+      <Auth.Provider value={{ user, setUser, loading }}>
+        <BrowserRouter>
+          <RouteFocus />
+          {error && (
+            <div className="connection-warning">
+              <ErrorNotice message={`Koneksi akun belum tersedia: ${error}`} />
+              <Button
+                variant="secondary compact"
+                onClick={() => window.location.reload()}
+              >
+                Coba lagi
+              </Button>
+            </div>
+          )}
+          <Routes>
+            <Route element={<PublicLayout />}>
+              <Route index element={<Landing />} />
+              <Route path="struktur" element={<Organization />} />
+              <Route path="proker" element={<Programs />} />
+              <Route path="kegiatan" element={<Activities />} />
+              <Route path="kegiatan/:id" element={<ActivityDetail />} />
+              <Route element={<Protected />}>
+                <Route path="kegiatan/baru" element={<ActivityEditor />} />
+                <Route path="kegiatan/:id/edit" element={<ActivityEditor />} />
+              </Route>
+              <Route
+                path="*"
+                element={
+                  <div className="wrap page-public">
+                    <Empty
+                      title="Sepertinya salah jalan."
+                      text="Halaman yang dicari tidak tersedia. Mari kembali ke ruang bersama."
+                    >
+                      <ActionLink to="/">Ke beranda</ActionLink>
+                    </Empty>
+                  </div>
+                }
+              />
+            </Route>
+            <Route path="login" element={<Login />} />
+            <Route element={<Protected />}>
+              <Route path="app" element={<AppLayout />}>
+                <Route index element={<Dashboard />} />
+                <Route path="absensi" element={<MyAttendance />} />
+                <Route path="anggaran" element={<Finance />} />
+                <Route path="anggaran/baru" element={<FinanceEditor />} />
+                <Route path="anggaran/:id/edit" element={<FinanceEditor />} />
+                <Route path="pengaturan" element={<AccountSettings />} />
+                <Route element={<Protected admin />}>
+                  <Route path="pengguna" element={<UserList />} />
+                  <Route path="pengguna/baru" element={<UserEditor />} />
+                  <Route path="pengguna/:id/edit" element={<UserEditor />} />
+                  <Route path="audit" element={<Audit />} />
+                </Route>
+              </Route>
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </Auth.Provider>
+    </ErrorBoundary>
+  );
+}

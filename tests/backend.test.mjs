@@ -1,0 +1,309 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import ExcelJS from 'exceljs';
+import { createApp } from '../server/app.mjs';
+
+const origin = 'http://localhost:5173';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type /Catalog>>endobj\n%%EOF');
+const form = (fields, files = []) => {
+  const body = new FormData();
+  for (const [key, value] of Object.entries(fields)) body.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+  for (const [key, bytes, name = 'bukti.png'] of files) body.append(key, new Blob([bytes]), name);
+  return body;
+};
+
+test('isolated real SQLite backend integration', async t => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kknt-backend-'));
+  let app = createApp({ dataDir });
+  let server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  let base = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); app.locals.close(); rmSync(dataDir, { recursive: true, force: true }); });
+  const credentialPath = path.join(dataDir, 'initial-credentials.csv');
+  const credentials = new Map(readFileSync(credentialPath, 'utf8').trim().split('\n').slice(1).map(line => { const values = JSON.parse(`[${line}]`); return [values[1], values[2]]; }));
+  const changed = new Set();
+  async function request(route, { cookie, method = 'GET', body, status = 200, requestOrigin = origin, raw = false } = {}) {
+    const headers = {};
+    if (cookie) headers.Cookie = cookie;
+    if (requestOrigin) headers.Origin = requestOrigin;
+    if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+    const response = await fetch(base + route, { method, headers, body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined });
+    if (raw) { assert.equal(response.status, status, route); return response; }
+    const result = await response.json();
+    assert.equal(response.status, status, `${method} ${route}: ${result.error || 'unexpected response status'}`);
+    return { body: result, response };
+  }
+  async function login(username, change = true) {
+    const result = await request('/api/auth/login', { method: 'POST', body: { username, password: credentials.get(username) } });
+    const cookie = result.response.headers.get('set-cookie').split(';')[0];
+    assert.match(result.response.headers.get('set-cookie'), /HttpOnly/i);
+    assert.match(result.response.headers.get('set-cookie'), /SameSite=Lax/i);
+    if (change && !changed.has(username)) {
+      const next = randomBytes(22).toString('base64url');
+      await request('/api/auth/password', { cookie, method: 'POST', body: { currentPassword: credentials.get(username), newPassword: next } });
+      credentials.set(username, next); changed.add(username);
+    }
+    return { cookie, user: result.body };
+  }
+  let admin, chair, treasurer, member, other, coordinator, event, record, finance;
+  const eventBody = (overrides = {}) => ({ title: 'Kegiatan uji terisolasi', description: 'Hanya fixture pengujian', type: 'rapat', programId: null, location: 'Lokasi pengujian', startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), notes: '', targetType: 'all', targetIds: [], ...overrides });
+  const postEvent = async (who, overrides = {}, status = 201) => (await request('/api/activities', { cookie: who.cookie, method: 'POST', body: eventBody(overrides), status })).body;
+
+  await t.test('bootstrap actual roster, no invented events/money, private credentials and public privacy', async () => {
+    assert.equal(credentials.size, 30);
+    assert.equal(statSync(credentialPath).mode & 0o777, 0o600);
+    const overview = (await request('/api/public/overview')).body;
+    assert.equal(overview.memberCount, 30); assert.equal(overview.programCount, 7); assert.equal(overview.divisions.length, 4); assert.equal(overview.activityCount, 0);
+    for (const person of overview.members) assert.deepEqual(Object.keys(person).sort(), ['division', 'name', 'title']);
+    await request('/api/finance', { status: 401 });
+    await request('/api/export/finance', { status: 401 });
+    await request('/api/users', { status: 401 });
+    admin = await login('azzam.syaiful', false);
+    assert.equal(admin.user.role, 'superadmin'); assert.equal(admin.user.mustChangePassword, true);
+    const blocked = await request('/api/activities', { cookie: admin.cookie, method: 'POST', body: eventBody(), status: 403 });
+    assert.equal(blocked.body.code, 'PASSWORD_CHANGE_REQUIRED');
+    const empty = (await request('/api/finance', { cookie: admin.cookie })).body;
+    assert.equal(empty.balance, 0); assert.deepEqual(empty.transactions, []);
+    admin = await login('azzam.syaiful');
+    chair = await login('antarest.erland'); treasurer = await login('yenoveva.susieandra');
+    member = await login('astama.naufal'); other = await login('maydhira.dyaniputri'); coordinator = await login('chiko.oriza');
+    const listed = (await request('/api/users', { cookie: admin.cookie })).body;
+    assert.equal(listed.length, 30);
+    assert.ok(listed.every(u => !('password' in u) && !('hash' in u)));
+  });
+  await t.test('origin validation, unauthenticated denial and participant selection ACL', async () => {
+    await request('/api/auth/logout', { cookie: admin.cookie, method: 'POST', requestOrigin: 'https://evil.example', status: 403 });
+    await request('/api/activities', { method: 'POST', body: eventBody(), status: 401 });
+    await request('/api/participants', { status: 401 });
+    await request('/api/participants', { cookie: member.cookie, status: 403 });
+    const participants = (await request('/api/participants', { cookie: coordinator.cookie })).body;
+    assert.equal(participants.length, 30);
+    assert.deepEqual(Object.keys(participants[0]).sort(), ['division', 'id', 'name', 'programIds']);
+    await request('/api/users', { cookie: chair.cookie, status: 403 });
+    await request('/api/audit', { cookie: chair.cookie, status: 403 });
+  });
+  await t.test('activity validation, BPH and contextual coordinator management', async () => {
+    await postEvent(member, {}, 403);
+    await postEvent(coordinator, { type: 'proker', programId: 3 }, 403);
+    const ownProgram = await postEvent(coordinator, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
+    assert.equal(ownProgram.canManage, true);
+    await request(`/api/activities/${ownProgram.id}`, { cookie: coordinator.cookie, method: 'PATCH', body: { programId: 3 }, status: 403 });
+    await postEvent(chair, { endsAt: new Date(Date.now() - 7200000).toISOString() }, 400);
+    await postEvent(chair, { targetType: 'members', targetIds: [999999] }, 400);
+    await postEvent(chair, { startsAt: '2026-01-01T12:00' }, 400);
+    event = await postEvent(chair);
+    assert.equal(event.creatorId, chair.user.id);
+    const edited = await request(`/api/activities/${event.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: { notes: 'Notulensi pengujian' } });
+    assert.equal(edited.body.creatorId, chair.user.id);
+    assert.equal(edited.body.notes, 'Notulensi pengujian');
+  });
+  await t.test('photo signature/size, absence reason validation and duplicate protection', async () => {
+    const url = `/api/activities/${event.id}/attendance`;
+    await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }), status: 400 });
+    await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: '' }), status: 400 });
+    await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', Buffer.from('<script>alert(1)</script>'), 'fake.png']]), status: 400 });
+    const huge = Buffer.alloc(5 * 1024 * 1024 + 1); png.copy(huge);
+    await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', huge]]), status: 413 });
+    record = (await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png]]), status: 201 })).body;
+    assert.equal(record.status, 'pending'); assert.equal(record.kind, 'hadir'); assert.ok(record.photoId);
+    await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 409 });
+  });
+  await t.test('cross-user evidence and attendance privacy; BPH inspect but not review', async () => {
+    await request(`/api/files/${record.photoId}`, { status: 401 });
+    await request(`/api/files/${record.photoId}`, { cookie: other.cookie, status: 403 });
+    const evidence = await request(`/api/files/${record.photoId}`, { cookie: member.cookie, raw: true });
+    assert.deepEqual(Buffer.from(await evidence.arrayBuffer()), png);
+    await request(`/api/files/${record.photoId}`, { cookie: treasurer.cookie, raw: true });
+    assert.equal((await request(`/api/activities/${event.id}/attendance`, { cookie: other.cookie })).body.length, 0);
+    assert.equal((await request(`/api/activities/${event.id}/attendance`, { cookie: member.cookie })).body.length, 1);
+    assert.equal((await request(`/api/activities/${event.id}/attendance`, { cookie: treasurer.cookie })).body.length, 1);
+    const publicDetail = (await request(`/api/activities/${event.id}`)).body;
+    assert.ok(!('myAttendance' in publicDetail)); assert.ok(!('attendance' in publicDetail));
+    await request(`/api/attendance/${record.id}/review`, { cookie: treasurer.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
+    await request(`/api/attendance/${record.id}/review`, { cookie: other.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
+  });
+  await t.test('rejection reasons, resubmission removes old evidence, review distinct from kind', async () => {
+    const url = `/api/attendance/${record.id}/review`;
+    await request(url, { cookie: chair.cookie, method: 'PATCH', body: { status: 'rejected' }, status: 400 });
+    await request(url, { cookie: chair.cookie, method: 'PATCH', body: { status: 'rejected', reason: 'Bukti perlu diperbaiki' } });
+    const oldPhotoId = record.photoId;
+    record = (await request(`/api/activities/${event.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'sakit', reason: 'Alasan pribadi pengujian' }), status: 201 })).body;
+    assert.equal(record.photoId, null); assert.equal(record.reviewerName, null); assert.equal(record.status, 'pending');
+    await request(`/api/files/${oldPhotoId}`, { cookie: member.cookie, status: 404 });
+    const approved = (await request(url, { cookie: chair.cookie, method: 'PATCH', body: { status: 'approved' } })).body;
+    assert.equal(approved.kind, 'sakit'); assert.equal(approved.status, 'approved');
+    await request(url, { cookie: chair.cookie, method: 'PATCH', body: { status: 'approved' }, status: 409 });
+    const mine = (await request('/api/attendance/mine', { cookie: member.cookie })).body;
+    assert.equal(mine[0].activityTitle, event.title);
+  });
+  await t.test('no self review except audited superadmin reason override', async () => {
+    const own = (await request(`/api/activities/${event.id}/attendance`, { cookie: chair.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji pribadi' }), status: 201 })).body;
+    await request(`/api/attendance/${own.id}/review`, { cookie: chair.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
+    const superOwn = (await request(`/api/activities/${event.id}/attendance`, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji admin' }), status: 201 })).body;
+    await request(`/api/attendance/${superOwn.id}/review`, { cookie: admin.cookie, method: 'PATCH', body: { status: 'approved' }, status: 400 });
+    await request(`/api/attendance/${superOwn.id}/review`, { cookie: admin.cookie, method: 'PATCH', body: { status: 'approved', reason: 'Verifikasi manual pengujian' } });
+    const logs = (await request('/api/audit', { cookie: admin.cookie })).body;
+    assert.ok(logs.some(log => log.action === 'attendance.review.override' && log.details.reason === 'Verifikasi manual pengujian'));
+  });
+  await t.test('eligibility independent from management, start/deadline and late override', async () => {
+    const targeted = await postEvent(chair, { targetType: 'members', targetIds: [member.user.id] });
+    const url = `/api/activities/${targeted.id}/attendance`;
+    await request(url, { cookie: chair.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 403 });
+    await request(url, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji', overrideUserId: other.user.id, overrideReason: 'Uji' }), status: 403 });
+    assert.deepEqual((await request(`/api/activities/${targeted.id}`)).body.targetIds, []);
+    const future = await postEvent(chair, { startsAt: new Date(Date.now() + 3600000).toISOString(), endsAt: new Date(Date.now() + 7200000).toISOString() });
+    await request(`/api/activities/${future.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 400 });
+    const late = await postEvent(chair, { startsAt: new Date(Date.now() - 80 * 3600000).toISOString(), endsAt: new Date(Date.now() - 72 * 3600000).toISOString() });
+    const lateUrl = `/api/activities/${late.id}/attendance`;
+    await request(lateUrl, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 400 });
+    await request(lateUrl, { cookie: chair.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji', overrideUserId: member.user.id, overrideReason: 'Uji' }), status: 403 });
+    await request(lateUrl, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji', overrideUserId: member.user.id }), status: 400 });
+    const overridden = (await request(lateUrl, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji', overrideUserId: member.user.id, overrideReason: 'Kendala akses terdokumentasi' }), status: 201 })).body;
+    assert.equal(overridden.userId, member.user.id); assert.equal(overridden.status, 'pending');
+  });
+  await t.test('coordinator creator review/report access is contextual, not program-wide evidence access', async () => {
+    const owned = await postEvent(coordinator, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
+    const attendance = (await request(`/api/activities/${owned.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png]]), status: 201 })).body;
+    await request(`/api/files/${attendance.photoId}`, { cookie: coordinator.cookie, raw: true });
+    await request(`/api/attendance/${attendance.id}/review`, { cookie: coordinator.cookie, method: 'PATCH', body: { status: 'approved' } });
+    const response = await request(`/api/export/attendance?format=xlsx&activityId=${owned.id}`, { cookie: coordinator.cookie, raw: true });
+    const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    assert.equal(workbook.worksheets[0].rowCount, 16);
+    const notOwned = await postEvent(chair, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
+    const privateAttendance = (await request(`/api/activities/${notOwned.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png]]), status: 201 })).body;
+    await request(`/api/files/${privateAttendance.photoId}`, { cookie: coordinator.cookie, status: 403 });
+    await request(`/api/attendance/${privateAttendance.id}/review`, { cookie: coordinator.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
+    await request(`/api/export/attendance?format=xlsx&activityId=${notOwned.id}&userId=${member.user.id}`, { cookie: coordinator.cookie, status: 403 });
+    assert.equal((await request(`/api/activities/${notOwned.id}/attendance`, { cookie: coordinator.cookie })).body.length, 0);
+    await request(`/api/activities/${owned.id}/attendance`, { cookie: other.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Tidak terdaftar program 2' }), status: 403 });
+    const division = await postEvent(chair, { targetType: 'division', targetIds: ['Divisi Logistik'] });
+    await request(`/api/activities/${division.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji divisi' }), status: 403 });
+    await request(`/api/activities/${division.id}/attendance`, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji divisi' }), status: 201 });
+  });
+  await t.test('5 MiB inclusive limit, multiple-photo rejection and hostile malformed requests', async () => {
+    const a = await postEvent(chair);
+    const exact = Buffer.alloc(5 * 1024 * 1024); png.copy(exact);
+    await request(`/api/activities/${a.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png], ['photo', png]]), status: 400 });
+    const attendance = (await request(`/api/activities/${a.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', exact]]), status: 201 })).body;
+    const downloaded = await request(`/api/files/${attendance.photoId}`, { cookie: member.cookie, raw: true });
+    assert.equal((await downloaded.arrayBuffer()).byteLength, exact.length);
+    await request('/api/auth/login', { method: 'POST', status: 400 });
+    await request('/api/activities/not-an-id', { status: 400 });
+    await request('/api/activities/999999', { status: 404 });
+    await postEvent(chair, { targetType: 'program', targetIds: [null] }, 400);
+    const blocked = await fetch(base + '/api/auth/logout', { method: 'POST', headers: { Cookie: admin.cookie, 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(blocked.status, 403);
+    const malformed = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: '{' });
+    assert.equal(malformed.status, 400); assert.equal(typeof (await malformed.json()).error, 'string');
+  });
+  await t.test('finance restrictions, safe integers, dates, file signatures and total receipt limit', async () => {
+    const fields = { type: 'income', amount: 100000, title: 'Dana uji', category: 'Pengujian', date: '2026-11-05', programId: 2, notes: '' };
+    await request('/api/finance', { cookie: member.cookie, method: 'POST', body: form(fields), status: 403 });
+    await request('/api/finance', { cookie: chair.cookie, method: 'POST', body: form(fields), status: 403 });
+    for (const amount of ['1.2', '-1', '9007199254740992', 'Infinity', '1e3', '']) await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form({ ...fields, amount }), status: 400 });
+    await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form({ ...fields, date: '2026-02-30' }), status: 400 });
+    await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, [['receipts', Buffer.from('invalid'), 'test.pdf']]), status: 400 });
+    finance = (await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, [['receipts', png], ['receipts', pdf, 'bukti.pdf'], ['receipts', png, 'dua.png']]), status: 201 })).body;
+    assert.equal(finance.files.length, 3);
+    await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ title: 'Uji ubah' }, [['receipts', png]]), status: 400 });
+    await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ removeFileIds: [999999] }), status: 400 });
+    await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, Array.from({ length: 4 }, () => ['receipts', png])), status: 400 });
+    const huge = Buffer.alloc(5 * 1024 * 1024 + 1); png.copy(huge);
+    await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, [['receipts', huge]]), status: 413 });
+  });
+  await t.test('finance public-to-authenticated receipts, preserved attachments, audited edits and totals', async () => {
+    const fileId = finance.files[0].id;
+    await request(`/api/files/${fileId}`, { status: 401 });
+    await request(`/api/files/${fileId}`, { cookie: other.cookie, raw: true });
+    const first = (await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ notes: 'Catatan baru' }) })).body;
+    assert.equal(first.files.length, 3); assert.ok(first.updatedAt > finance.updatedAt);
+    const second = (await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ removeFileIds: [fileId] }) })).body;
+    assert.equal(second.files.length, 2);
+    await request(`/api/files/${fileId}`, { cookie: member.cookie, status: 404 });
+    await request('/api/finance', { cookie: admin.cookie, method: 'POST', body: form({ type: 'expense', amount: 25000, title: 'Biaya uji', category: 'Pengujian', date: '2026-11-05', programId: 3 }), status: 201 });
+    const summary = (await request('/api/finance', { cookie: member.cookie })).body;
+    assert.equal(summary.income, 100000); assert.equal(summary.expense, 25000); assert.equal(summary.balance, 75000); assert.equal(summary.canManage, false);
+    await request('/api/finance/audit', { cookie: member.cookie, status: 403 });
+    const logs = (await request('/api/finance/audit', { cookie: chair.cookie })).body;
+    assert.ok(logs.some(log => log.action === 'finance.update' && log.details.before && log.details.after));
+  });
+  await t.test('real Excel/PDF exports, not-submitted participants, pending not counted hadir and report ACL', async () => {
+    await request(`/api/export/attendance?format=xlsx&userId=${other.user.id}`, { cookie: member.cookie, status: 403 });
+    await request('/api/export/attendance?format=csv', { cookie: member.cookie, status: 400 });
+    const response = await request(`/api/export/attendance?format=xlsx&activityId=${event.id}`, { cookie: chair.cookie, raw: true });
+    assert.match(response.headers.get('content-disposition'), /attachment.*\.xlsx/);
+    const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    const sheet = workbook.worksheets[0]; assert.equal(sheet.rowCount, 31);
+    const rows = sheet.getRows(2, 30).map(row => row.values);
+    assert.ok(rows.some(row => row[4] === 'belum mengisi'));
+    const pending = rows.find(row => row[2] === chair.user.name); assert.equal(pending[4], 'pending'); assert.equal(pending[5], '-');
+    const mineResponse = await request(`/api/export/attendance?format=xlsx&activityId=${event.id}`, { cookie: member.cookie, raw: true });
+    const mineBook = new ExcelJS.Workbook(); await mineBook.xlsx.load(Buffer.from(await mineResponse.arrayBuffer()));
+    assert.equal(mineBook.worksheets[0].rowCount, 2); assert.equal(mineBook.worksheets[0].getRow(2).getCell(2).value, member.user.name);
+    const financeResponse = await request('/api/export/finance?format=xlsx&programId=2', { cookie: member.cookie, raw: true });
+    const budget = new ExcelJS.Workbook(); await budget.xlsx.load(Buffer.from(await financeResponse.arrayBuffer()));
+    assert.equal(budget.worksheets[0].rowCount, 2); assert.equal(budget.worksheets[0].getRow(2).getCell(5).value, 100000);
+    for (const route of ['/api/export/finance?format=pdf', `/api/export/attendance?format=pdf&activityId=${event.id}`]) {
+      const pdfResponse = await request(route, { cookie: member.cookie, raw: true });
+      const content = Buffer.from(await pdfResponse.arrayBuffer()); assert.equal(content.subarray(0, 5).toString(), '%PDF-'); assert.ok(content.length > 1000);
+    }
+  });
+  await t.test('user creation, membership persistence, last-superadmin guard and password reset revocation', async () => {
+    await request(`/api/users/${admin.user.id}`, { cookie: admin.cookie, method: 'PATCH', body: { active: false }, status: 400 });
+    await request(`/api/users/${admin.user.id}`, { cookie: admin.cookie, method: 'PATCH', body: { role: 'member' }, status: 400 });
+    const initial = randomBytes(20).toString('base64url');
+    const created = (await request('/api/users', { cookie: admin.cookie, method: 'POST', body: { name: 'Pengguna Uji', username: 'isolated.test', password: initial, role: 'member', division: 'Divisi Acara', programIds: [2], coordinatorProgramIds: [2] }, status: 201 })).body;
+    credentials.set(created.username, initial);
+    assert.equal(created.mustChangePassword, true); assert.ok(!('password' in created));
+    const programs = (await request('/api/programs')).body; assert.ok(programs.find(p => p.id === 2).members.includes('Pengguna Uji'));
+    await request(`/api/users/${created.id}`, { cookie: admin.cookie, method: 'PATCH', body: { programIds: [3] }, status: 400 });
+    const updated = (await request(`/api/users/${created.id}`, { cookie: admin.cookie, method: 'PATCH', body: { name: 'Pengguna Uji Diubah', programIds: [3], coordinatorProgramIds: [] } })).body;
+    assert.deepEqual(updated.programIds, [3]);
+    const testUser = await login(created.username);
+    const reset = randomBytes(20).toString('base64url');
+    await request(`/api/users/${created.id}/reset-password`, { cookie: admin.cookie, method: 'POST', body: { newPassword: reset } });
+    await request('/api/auth/me', { cookie: testUser.cookie, status: 401 });
+    credentials.set(created.username, reset); changed.delete(created.username);
+    const resetUser = await login(created.username, false); assert.equal(resetUser.user.mustChangePassword, true);
+    await request('/api/finance', { cookie: resetUser.cookie });
+    await request('/api/activities', { cookie: resetUser.cookie, method: 'POST', body: eventBody(), status: 403 });
+    await request(`/api/users/${created.id}`, { cookie: admin.cookie, method: 'PATCH', body: { active: false } });
+    await request('/api/auth/me', { cookie: resetUser.cookie, status: 401 });
+    await request('/api/auth/login', { method: 'POST', body: { username: created.username, password: reset }, status: 401 });
+  });
+  await t.test('password change revokes other sessions, logout invalidates current session', async () => {
+    const another = await login('astama.naufal');
+    const next = randomBytes(20).toString('base64url');
+    await request('/api/auth/password', { cookie: member.cookie, method: 'POST', body: { currentPassword: credentials.get('astama.naufal'), newPassword: next } });
+    credentials.set('astama.naufal', next);
+    await request('/api/auth/me', { cookie: another.cookie, status: 401 });
+    await request('/api/auth/me', { cookie: member.cookie });
+    await request('/api/auth/logout', { cookie: another.cookie, method: 'POST' });
+    await request('/api/auth/logout', { cookie: member.cookie, method: 'POST' });
+    await request('/api/auth/me', { cookie: member.cookie, status: 401 });
+  });
+  await t.test('SQLite survives app recreation without reseeding credentials or data', async () => {
+    const original = readFileSync(credentialPath);
+    await new Promise(resolve => server.close(resolve)); app.locals.close();
+    app = createApp({ dataDir }); server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve)); base = `http://127.0.0.1:${server.address().port}`;
+    assert.deepEqual(readFileSync(credentialPath), original);
+    const persisted = (await request('/api/finance', { cookie: admin.cookie })).body; assert.equal(persisted.balance, 75000);
+    assert.ok((await request('/api/activities')).body.some(a => a.id === event.id));
+  });
+  await t.test('login endpoint rate limits repeated failures with JSON errors', async () => {
+    let limited = false;
+    for (let i = 0; i < 23; i++) {
+      const response = await fetch(base + '/api/auth/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'no.such.user', password: 'not-a-valid-password' }) });
+      assert.ok([401, 429].includes(response.status));
+      const result = await response.json(); assert.equal(typeof result.error, 'string');
+      if (response.status === 429) { limited = true; break; }
+    }
+    assert.equal(limited, true);
+  });
+});

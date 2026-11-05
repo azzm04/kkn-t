@@ -1,0 +1,709 @@
+import React, { useState } from "react";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarDays,
+  Clock3,
+  MapPin,
+  Plus,
+  Pencil,
+  Camera,
+  ShieldCheck,
+  Search,
+  FileText,
+} from "lucide-react";
+import {
+  api,
+  useAuth,
+  useResource,
+  Resource,
+  PageHead,
+  Button,
+  ActionLink,
+  Field,
+  ErrorNotice,
+  Success,
+  Submit,
+  useSubmit,
+  ProgramSelect,
+  Checks,
+  Empty,
+  Status,
+  ExportLinks,
+  dateTime,
+  canCreate,
+  localWIB,
+  fromWIB,
+} from "./lib";
+import { ActivityCards } from "./Public";
+
+export function Activities() {
+  const { user } = useAuth(),
+    r = useResource("/activities");
+  const [search, setSearch] = useState(""),
+    [type, setType] = useState("");
+  const list = (r.data || []).filter(
+    (a) =>
+      (!type || a.type === type) &&
+      `${a.title} ${a.location}`.toLowerCase().includes(search.toLowerCase()),
+  );
+  return (
+    <div className="wrap page-public">
+      <PageHead
+        eyebrow="AGENDA & CATATAN"
+        title="Ruang kegiatan."
+        description="Temukan jadwal rapat, pelaksanaan program, dan catatan perjalanan tim."
+      >
+        {canCreate(user) && (
+          <ActionLink to="/kegiatan/baru">
+            <Plus size={18} /> Buat kegiatan
+          </ActionLink>
+        )}
+      </PageHead>
+      <div className="filter-row">
+        <label className="search-field">
+          <Search size={18} />
+          <span className="sr-only">Cari kegiatan</span>
+          <input
+            placeholder="Cari kegiatan atau lokasi…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <label className="filter-select">
+          <span className="sr-only">Jenis kegiatan</span>
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">Semua kegiatan</option>
+            <option value="rapat">Rapat</option>
+            <option value="proker">Program kerja</option>
+          </select>
+        </label>
+      </div>
+      <Resource resource={r}>
+        {list.length ? (
+          <ActivityCards activities={list} />
+        ) : (
+          <Empty
+            icon={CalendarDays}
+            title={
+              search || type
+                ? "Kegiatan belum ditemukan."
+                : "Ruang ini menunggu langkah pertama."
+            }
+            text={
+              search || type
+                ? "Coba kata kunci atau jenis kegiatan yang berbeda."
+                : "Belum ada kegiatan yang dipublikasikan. Agenda yang dibuat pengurus akan tampil di sini."
+            }
+          />
+        )}
+      </Resource>
+    </div>
+  );
+}
+const blankActivity = {
+  title: "",
+  description: "",
+  type: "rapat",
+  programId: "",
+  location: "",
+  startsAt: "",
+  endsAt: "",
+  notes: "",
+  targetType: "all",
+  targetIds: [],
+};
+export function ActivityEditor() {
+  const { id } = useParams(),
+    { user } = useAuth(),
+    r = useResource(id ? `/activities/${id}` : null),
+    programs = useResource("/programs"),
+    people = useResource("/participants"),
+    overview = useResource("/public/overview");
+  return (
+    <div className="wrap page-public narrow">
+      <Link className="back-link" to={id ? `/kegiatan/${id}` : "/kegiatan"}>
+        <ArrowLeft size={17} /> Kembali ke kegiatan
+      </Link>
+      <PageHead
+        eyebrow="RUANG PENGELOLA"
+        title={id ? "Sunting kegiatan." : "Rencanakan langkah."}
+        description="Atur agenda, peserta, dan catatan kegiatan. Seluruh waktu menggunakan WIB."
+      />
+      {!canCreate(user) || (id && r.data && !r.data.canManage) ? (
+        <Empty
+          title="Akses terbatas."
+          text="Pengelolaan kegiatan tersedia untuk pengurus dan koordinator program."
+        />
+      ) : (
+        <Resource resource={r}>
+          {(!id || r.data) && (
+            <ActivityForm
+              key={id || "new"}
+              activity={r.data}
+              programs={programs.data || []}
+              people={people.data || []}
+              divisions={overview.data?.divisions || []}
+              peopleError={people.error}
+            />
+          )}
+        </Resource>
+      )}
+    </div>
+  );
+}
+function ActivityForm({ activity, programs, people, divisions, peopleError }) {
+  const { user } = useAuth(),
+    nav = useNavigate(),
+    s = useSubmit();
+  const [form, setForm] = useState(
+    activity
+      ? {
+          ...activity,
+          programId: activity.programId ?? "",
+          startsAt: localWIB(activity.startsAt),
+          endsAt: localWIB(activity.endsAt),
+        }
+      : blankActivity,
+  );
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const allowedPrograms = ["bph", "superadmin"].includes(user.role)
+    ? programs
+    : programs.filter((p) => user.coordinatorProgramIds?.includes(p.id));
+  async function submit(e) {
+    e.preventDefault();
+    await s.run(async () => {
+      if (new Date(fromWIB(form.endsAt)) < new Date(fromWIB(form.startsAt)))
+        throw Error("Waktu selesai harus setelah waktu mulai.");
+      if (form.targetType !== "all" && !form.targetIds.length)
+        throw Error("Pilih sedikitnya satu sasaran peserta.");
+      const saved = await api(
+        activity ? `/activities/${activity.id}` : "/activities",
+        {
+          method: activity ? "PATCH" : "POST",
+          body: {
+            ...form,
+            programId: form.programId ? Number(form.programId) : null,
+            startsAt: fromWIB(form.startsAt),
+            endsAt: fromWIB(form.endsAt),
+          },
+        },
+      );
+      nav(`/kegiatan/${saved.id}`);
+    });
+  }
+  return (
+    <form className="panel form-stack" onSubmit={submit}>
+      <ErrorNotice message={s.error} />
+      <Field
+        label="Nama kegiatan"
+        required
+        maxLength={200}
+        value={form.title}
+        onChange={(e) => set("title", e.target.value)}
+      />
+      <Field label="Deskripsi">
+        <textarea
+          rows={4}
+          value={form.description}
+          onChange={(e) => set("description", e.target.value)}
+          required
+        />
+      </Field>
+      <div className="form-grid">
+        <Field label="Jenis kegiatan">
+          <select
+            value={form.type}
+            onChange={(e) => set("type", e.target.value)}
+          >
+            <option value="rapat">Rapat</option>
+            <option value="proker">Program kerja</option>
+          </select>
+        </Field>
+        <ProgramSelect
+          programs={allowedPrograms}
+          value={form.programId}
+          required={form.type === "proker" || user.role === "member"}
+          onChange={(e) => set("programId", e.target.value)}
+        />
+      </div>
+      <Field
+        label="Lokasi"
+        required
+        value={form.location}
+        onChange={(e) => set("location", e.target.value)}
+      />
+      <div className="form-grid">
+        <Field
+          label="Mulai (WIB)"
+          type="datetime-local"
+          required
+          value={form.startsAt}
+          onChange={(e) => set("startsAt", e.target.value)}
+        />
+        <Field
+          label="Selesai (WIB)"
+          type="datetime-local"
+          required
+          value={form.endsAt}
+          min={form.startsAt}
+          onChange={(e) => set("endsAt", e.target.value)}
+        />
+      </div>
+      <div className="form-divider" />
+      <h3>Siapa yang terlibat?</h3>
+      <Field
+        label="Sasaran peserta"
+        hint="Hanya peserta yang memenuhi sasaran dapat mengirim kehadiran."
+      >
+        <select
+          value={form.targetType}
+          onChange={(e) =>
+            setForm((f) => ({
+              ...f,
+              targetType: e.target.value,
+              targetIds: [],
+            }))
+          }
+        >
+          <option value="all">Seluruh anggota</option>
+          <option value="division">Divisi tertentu</option>
+          <option value="program">Anggota program tertentu</option>
+          <option value="members">Pilih anggota</option>
+        </select>
+      </Field>
+      {form.targetType === "division" && (
+        <Checks
+          label="Pilih divisi"
+          options={divisions.map((v) => ({ value: v, label: v }))}
+          value={form.targetIds}
+          onChange={(v) => set("targetIds", v)}
+        />
+      )}
+      {form.targetType === "program" && (
+        <Checks
+          label="Pilih program"
+          options={programs.map((v) => ({ value: v.id, label: v.name }))}
+          value={form.targetIds}
+          onChange={(v) => set("targetIds", v)}
+        />
+      )}
+      {form.targetType === "members" && (
+        <>
+          <ErrorNotice message={peopleError} />
+          <Checks
+            label="Pilih peserta"
+            options={people.map((v) => ({ value: v.id, label: v.name }))}
+            value={form.targetIds}
+            onChange={(v) => set("targetIds", v)}
+          />
+        </>
+      )}
+      <Field
+        label="Catatan / notulensi"
+        hint="Boleh dilengkapi setelah kegiatan. Catatan ini dapat dibaca publik."
+      >
+        <textarea
+          rows={5}
+          value={form.notes}
+          onChange={(e) => set("notes", e.target.value)}
+        />
+      </Field>
+      <div className="form-actions">
+        <Link
+          className="button secondary"
+          to={activity ? `/kegiatan/${activity.id}` : "/kegiatan"}
+        >
+          Batal
+        </Link>
+        <Submit busy={s.busy}>
+          {activity ? "Simpan perubahan" : "Terbitkan kegiatan"}
+        </Submit>
+      </div>
+    </form>
+  );
+}
+export function ActivityDetail() {
+  const { id } = useParams(),
+    { user } = useAuth(),
+    r = useResource(`/activities/${id}`);
+  return (
+    <div className="wrap page-public">
+      <Link className="back-link" to="/kegiatan">
+        <ArrowLeft size={17} /> Semua kegiatan
+      </Link>
+      <Resource resource={r}>
+        {r.data && (
+          <ActivityContent activity={r.data} reload={r.reload} user={user} />
+        )}
+      </Resource>
+    </div>
+  );
+}
+function ActivityContent({ activity: a, reload, user }) {
+  const attendance = useResource(
+    user ? `/activities/${a.id}/attendance` : null,
+  );
+  const inspect =
+    user && (user.role === "superadmin" || user.role === "bph" || a.canApprove);
+  return (
+    <>
+      <PageHead
+        eyebrow={a.type === "rapat" ? "RAPAT TIM" : "PROGRAM KERJA"}
+        title={a.title}
+        description={a.description}
+      >
+        {a.canManage && (
+          <ActionLink to={`/kegiatan/${a.id}/edit`} variant="secondary">
+            <Pencil size={17} /> Sunting
+          </ActionLink>
+        )}
+      </PageHead>
+      <div className="detail-grid">
+        <div>
+          <section className="panel activity-info">
+            <h2>Detail kegiatan</h2>
+            <dl>
+              <div>
+                <CalendarDays size={20} />
+                <dt>Mulai</dt>
+                <dd>{dateTime(a.startsAt)}</dd>
+              </div>
+              <div>
+                <Clock3 size={20} />
+                <dt>Selesai</dt>
+                <dd>{dateTime(a.endsAt)}</dd>
+              </div>
+              <div>
+                <MapPin size={20} />
+                <dt>Lokasi</dt>
+                <dd>{a.location || "Belum ditentukan"}</dd>
+              </div>
+              <div>
+                <ShieldCheck size={20} />
+                <dt>Dikelola oleh</dt>
+                <dd>{a.creatorName}</dd>
+              </div>
+            </dl>
+            <p className="helper">
+              Sasaran:{" "}
+              {
+                {
+                  all: "Seluruh anggota",
+                  division: "Divisi terpilih",
+                  program: "Anggota program terpilih",
+                  members: "Anggota terpilih",
+                }[a.targetType]
+              }
+            </p>
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <FileText size={20} />
+              <h2>Catatan & notulensi</h2>
+            </div>
+            <p className={`prose ${!a.notes ? "muted" : ""}`}>
+              {a.notes ||
+                "Belum ada catatan. Pengelola dapat melengkapinya setelah kegiatan berlangsung."}
+            </p>
+          </section>
+        </div>
+        <div>
+          {!user ? (
+            <section className="panel attendance-callout">
+              <Camera size={30} strokeWidth={1.4} />
+              <h2>Bagian dari kegiatan ini?</h2>
+              <p>
+                Masuk untuk mengirim kehadiran atau alasan ketidakhadiran. Bukti
+                hanya terlihat oleh pihak yang berwenang.
+              </p>
+              <ActionLink
+                to={`/login?next=${encodeURIComponent(`/kegiatan/${a.id}`)}`}
+              >
+                Masuk untuk absensi
+              </ActionLink>
+            </section>
+          ) : (
+            <AttendanceForm
+              activity={a}
+              reload={() => {
+                reload();
+                attendance.reload();
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {user && (
+        <section className="section compact-section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">
+                {inspect ? "PENGELOLAAN KEHADIRAN" : "CATATAN PRIBADI"}
+              </span>
+              <h2>{inspect ? "Kehadiran peserta." : "Kehadiran saya."}</h2>
+            </div>
+            <ExportLinks kind="attendance" query={`&activityId=${a.id}`} />
+          </div>
+          <Resource resource={attendance}>
+            {attendance.data?.length ? (
+              <div className="review-grid">
+                {attendance.data.map((row) => (
+                  <ReviewCard
+                    key={row.id}
+                    row={row}
+                    canApprove={a.canApprove}
+                    user={user}
+                    reload={() => {
+                      attendance.reload();
+                      reload();
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <Empty
+                title="Belum ada kiriman kehadiran."
+                text="Kiriman kehadiran yang dapat Anda akses akan muncul di sini. Status menunggu tidak dihitung sebagai kehadiran disetujui."
+              />
+            )}
+          </Resource>
+        </section>
+      )}
+    </>
+  );
+}
+function AttendanceForm({ activity: a, reload }) {
+  const { user } = useAuth(),
+    s = useSubmit(),
+    [kind, setKind] = useState("hadir"),
+    [override, setOverride] = useState(false);
+  const people = useResource(
+    user.role === "superadmin" ? "/participants" : null,
+  );
+  const eligiblePeople = (people.data || []).filter(
+    (p) =>
+      a.targetType === "all" ||
+      (a.targetType === "division" && a.targetIds.includes(p.division)) ||
+      (a.targetType === "program" &&
+        p.programIds?.some((id) => a.targetIds.includes(id))) ||
+      (a.targetType === "members" && a.targetIds.includes(p.id)),
+  );
+  const own = a.myAttendance;
+  const closed = Date.now() > new Date(a.endsAt).getTime() + 48 * 3600000;
+  const future = Date.now() < new Date(a.startsAt).getTime();
+  const duplicate = own && ["pending", "approved"].includes(own.status);
+  async function submit(e) {
+    e.preventDefault();
+    const el = e.currentTarget;
+    await s.run(async () => {
+      const data = new FormData(el);
+      data.set("kind", kind);
+      await api(`/activities/${a.id}/attendance`, {
+        method: "POST",
+        body: data,
+      });
+      el.reset();
+      reload();
+    }, "Kehadiran terkirim. Tunggu review pengelola kegiatan.");
+  }
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <Camera size={22} />
+        <h2>Catat kehadiran</h2>
+      </div>
+      <p className="helper">
+        Dibuka saat kegiatan dimulai, hingga 48 jam setelah selesai. Foto
+        JPG/PNG, maksimal 5 MB.
+      </p>
+      {user.role === "superadmin" && (
+        <label className="check-item override-toggle">
+          <input
+            type="checkbox"
+            checked={override}
+            onChange={(e) => setOverride(e.target.checked)}
+          />
+          Override untuk peserta (superadmin)
+        </label>
+      )}
+      <Success message={s.success} />
+      {!override && (duplicate || !a.eligible || closed || future) ? (
+        <div className="attendance-state">
+          {own && <Status value={own.status} />}
+          <p>
+            {duplicate
+              ? "Kehadiran Anda sudah tercatat. Anda dapat melihat hasil review di bawah."
+              : !a.eligible
+                ? "Anda tidak termasuk sasaran peserta kegiatan ini."
+                : future
+                  ? "Absensi belum dibuka. Silakan kembali saat kegiatan dimulai."
+                  : "Batas waktu pengiriman telah berakhir. Hubungi superadmin jika membutuhkan koreksi."}
+          </p>
+        </div>
+      ) : (
+        <form className="form-stack" onSubmit={submit}>
+          <ErrorNotice message={s.error} />
+          {own?.status === "rejected" && !override && (
+            <div className="notice error">
+              Kiriman sebelumnya ditolak: {own.rejectionReason}. Silakan
+              perbaiki dan kirim ulang.
+            </div>
+          )}
+          {override && (
+            <>
+              <Field label="Peserta yang diwakili">
+                <select name="overrideUserId" required>
+                  <option value="">Pilih peserta yang memenuhi sasaran</option>
+                  {eligiblePeople.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="Alasan override"
+                hint="Wajib diisi dan dicatat pada audit."
+              >
+                <textarea name="overrideReason" required rows={3} />
+              </Field>
+              <ErrorNotice message={people.error} />
+            </>
+          )}
+          <Field label="Keterangan kehadiran">
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="hadir">Hadir</option>
+              <option value="izin">Izin</option>
+              <option value="sakit">Sakit</option>
+            </select>
+          </Field>
+          <Field
+            label={
+              kind === "hadir" ? "Catatan (opsional)" : "Alasan ketidakhadiran"
+            }
+          >
+            <textarea
+              name="reason"
+              rows={3}
+              required={kind !== "hadir"}
+              placeholder={
+                kind === "hadir"
+                  ? "Tambahkan keterangan jika diperlukan"
+                  : "Jelaskan alasan Anda…"
+              }
+            />
+          </Field>
+          <Field
+            label={`Foto bukti ${kind === "hadir" ? "(wajib)" : "(opsional)"}`}
+            hint="Bukti bersifat privat. Jangan unggah informasi sensitif yang tidak diperlukan."
+          >
+            <input
+              type="file"
+              name="photo"
+              accept="image/jpeg,image/png"
+              required={kind === "hadir"}
+              onChange={(e) => {
+                const f = e.target.files[0];
+                e.target.setCustomValidity(
+                  f && f.size > 5 * 1024 * 1024
+                    ? "Ukuran foto maksimal 5 MB."
+                    : "",
+                );
+              }}
+            />
+          </Field>
+          <Submit busy={s.busy}>Kirim kehadiran</Submit>
+        </form>
+      )}
+    </section>
+  );
+}
+function ReviewCard({ row, canApprove, user, reload }) {
+  const s = useSubmit(),
+    [reason, setReason] = useState(""),
+    [status, setStatus] = useState("approved");
+  const self = row.userId === user.id,
+    mayReview =
+      canApprove &&
+      row.status === "pending" &&
+      (!self || user.role === "superadmin");
+  return (
+    <article className="panel review-card">
+      <div className="panel-heading">
+        <div>
+          <h3>{row.userName}</h3>
+          <small className="muted">{dateTime(row.submittedAt)}</small>
+        </div>
+        <Status value={row.kind} />
+      </div>
+      <Status value={row.status} />
+      {row.reason && <p className="prose">{row.reason}</p>}
+      {row.photoId && (
+        <a
+          className="evidence-link"
+          href={`/api/files/${row.photoId}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <img
+            className="evidence-photo"
+            loading="lazy"
+            src={`/api/files/${row.photoId}`}
+            alt={`Bukti kehadiran ${row.userName}`}
+          />
+          <span>Lihat foto penuh ↗</span>
+        </a>
+      )}
+      {row.rejectionReason && (
+        <p className="notice error">Alasan ditolak: {row.rejectionReason}</p>
+      )}
+      {row.reviewerName && (
+        <p className="helper">Direview oleh {row.reviewerName}</p>
+      )}
+      {mayReview && (
+        <form
+          className="form-stack review-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            s.run(async () => {
+              await api(`/attendance/${row.id}/review`, {
+                method: "PATCH",
+                body: { status, reason },
+              });
+              reload();
+            });
+          }}
+        >
+          <ErrorNotice message={s.error} />
+          <Field label="Keputusan review">
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="approved">Setujui</option>
+              <option value="rejected">Tolak</option>
+            </select>
+          </Field>
+          <Field
+            label={
+              self
+                ? "Alasan override review sendiri (wajib)"
+                : `Alasan ${status === "rejected" ? "(wajib)" : "(opsional)"}`
+            }
+          >
+            <textarea
+              rows={2}
+              value={reason}
+              required={self || status === "rejected"}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Field>
+          <Submit busy={s.busy}>Simpan review</Submit>
+        </form>
+      )}
+    </article>
+  );
+}

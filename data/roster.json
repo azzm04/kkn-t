@@ -1,0 +1,639 @@
+{
+  "users": [
+    {
+      "name": "Antarest Erland Prasetyo",
+      "bphTitle": "Ketua KKN",
+      "division": null,
+      "title": "Ketua KKN",
+      "role": "bph",
+      "username": "antarest.erland",
+      "programIds": [
+        1,
+        3,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Hany Ramadhani",
+      "bphTitle": "Wakil Ketua KKN",
+      "division": null,
+      "title": "Wakil Ketua KKN",
+      "role": "bph",
+      "username": "hany.ramadhani",
+      "programIds": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Mutia Safiya Uzma",
+      "bphTitle": "Sekretaris 1",
+      "division": null,
+      "title": "Sekretaris 1",
+      "role": "bph",
+      "username": "mutia.safiya",
+      "programIds": [
+        1,
+        3,
+        5,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Salsabillah Ramadhani",
+      "bphTitle": "Sekretaris 2",
+      "division": null,
+      "title": "Sekretaris 2",
+      "role": "bph",
+      "username": "salsabillah.ramadhani",
+      "programIds": [
+        1,
+        3,
+        5,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Yenoveva Susieandra",
+      "bphTitle": "Bendahara 1",
+      "division": null,
+      "title": "Bendahara 1",
+      "role": "bph",
+      "username": "yenoveva.susieandra",
+      "programIds": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Revana Trisyani Virdayanti",
+      "bphTitle": "Bendahara 2",
+      "division": null,
+      "title": "Bendahara 2",
+      "role": "bph",
+      "username": "revana.trisyani",
+      "programIds": [
+        1,
+        3,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Astama Naufal Setiawanto",
+      "bphTitle": null,
+      "division": "Divisi Acara",
+      "title": "Ketua Divisi",
+      "role": "member",
+      "username": "astama.naufal",
+      "programIds": [
+        1,
+        2,
+        4,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Tiara Oktaverina Sih Wulandari",
+      "bphTitle": null,
+      "division": "Divisi Acara",
+      "title": "Anggota",
+      "role": "member",
+      "username": "tiara.oktaverina",
+      "programIds": [
+        1,
+        3,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": [
+        3
+      ]
+    },
+    {
+      "name": "Maydhira Dyaniputri Nauli Panjaitan",
+      "bphTitle": null,
+      "division": "Divisi Acara",
+      "title": "Anggota",
+      "role": "member",
+      "username": "maydhira.dyaniputri",
+      "programIds": [
+        1,
+        3,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Aulia Cantika Sardjono",
+      "bphTitle": null,
+      "division": "Divisi Acara",
+      "title": "Anggota",
+      "role": "member",
+      "username": "aulia.cantika",
+      "programIds": [
+        1,
+        3,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Siska Fatika Ambarani",
+      "bphTitle": null,
+      "division": "Divisi Acara",
+      "title": "Anggota",
+      "role": "member",
+      "username": "siska.fatika",
+      "programIds": [
+        1,
+        3,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Btari Adine Listyaningrum",
+      "bphTitle": null,
+      "division": "Divisi Acara",
+      "title": "Anggota",
+      "role": "member",
+      "username": "btari.adine",
+      "programIds": [
+        1,
+        3,
+        4,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Finola Patricia Manullang",
+      "bphTitle": null,
+      "division": "Divisi HUMAS",
+      "title": "Ketua Divisi",
+      "role": "member",
+      "username": "finola.patricia",
+      "programIds": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Angelica Ferindra Sitorus",
+      "bphTitle": null,
+      "division": "Divisi HUMAS",
+      "title": "Anggota",
+      "role": "member",
+      "username": "angelica.ferindra",
+      "programIds": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": [
+        1
+      ]
+    },
+    {
+      "name": "Fitri Khammilia",
+      "bphTitle": null,
+      "division": "Divisi HUMAS",
+      "title": "Anggota",
+      "role": "member",
+      "username": "fitri.khammilia",
+      "programIds": [
+        1,
+        2,
+        4,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Kesya Tria Ramadhani",
+      "bphTitle": null,
+      "division": "Divisi HUMAS",
+      "title": "Anggota",
+      "role": "member",
+      "username": "kesya.tria",
+      "programIds": [
+        1,
+        2,
+        5,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Alfath Akbar Yudianto",
+      "bphTitle": null,
+      "division": "Divisi HUMAS",
+      "title": "Anggota",
+      "role": "member",
+      "username": "alfath.akbar",
+      "programIds": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": [
+        7
+      ]
+    },
+    {
+      "name": "Muhammad ihsan siregar",
+      "bphTitle": null,
+      "division": "Divisi HUMAS",
+      "title": "Anggota",
+      "role": "member",
+      "username": "muhammad.ihsan",
+      "programIds": [
+        1,
+        2,
+        4,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Dinda Dea Novita",
+      "bphTitle": null,
+      "division": "Divisi PDD",
+      "title": "Ketua Divisi",
+      "role": "member",
+      "username": "dinda.dea",
+      "programIds": [
+        1,
+        3,
+        5,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Rafaella Chika Atmaja",
+      "bphTitle": null,
+      "division": "Divisi PDD",
+      "title": "Anggota",
+      "role": "member",
+      "username": "rafaella.chika",
+      "programIds": [
+        1,
+        3,
+        5,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Zukhuvron Akbar Sriraka",
+      "bphTitle": null,
+      "division": "Divisi PDD",
+      "title": "Anggota",
+      "role": "member",
+      "username": "zukhuvron.akbar",
+      "programIds": [
+        1,
+        3,
+        5,
+        6
+      ],
+      "coordinatorProgramIds": [
+        5
+      ]
+    },
+    {
+      "name": "Muhammad Ishaq Malik",
+      "bphTitle": null,
+      "division": "Divisi PDD",
+      "title": "Anggota",
+      "role": "member",
+      "username": "muhammad.ishaq",
+      "programIds": [
+        1,
+        3,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": [
+        6
+      ]
+    },
+    {
+      "name": "Dzikri Wikananda Ernanto",
+      "bphTitle": null,
+      "division": "Divisi PDD",
+      "title": "Anggota",
+      "role": "member",
+      "username": "dzikri.wikananda",
+      "programIds": [
+        1,
+        2,
+        4,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Chiko Oriza Destano",
+      "bphTitle": null,
+      "division": "Divisi PDD",
+      "title": "Anggota",
+      "role": "member",
+      "username": "chiko.oriza",
+      "programIds": [
+        1,
+        2,
+        4,
+        7
+      ],
+      "coordinatorProgramIds": [
+        2
+      ]
+    },
+    {
+      "name": "Muhammad Danial Irfani",
+      "bphTitle": null,
+      "division": "Divisi Logistik",
+      "title": "Ketua Divisi",
+      "role": "member",
+      "username": "muhammad.danial",
+      "programIds": [
+        1,
+        3,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Azzam Syaiful Islam",
+      "bphTitle": null,
+      "division": "Divisi Logistik",
+      "title": "Anggota",
+      "role": "superadmin",
+      "username": "azzam.syaiful",
+      "programIds": [
+        1,
+        2,
+        5,
+        7
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Zidan Maulana Hakeem",
+      "bphTitle": null,
+      "division": "Divisi Logistik",
+      "title": "Anggota",
+      "role": "member",
+      "username": "zidan.maulana",
+      "programIds": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Riza Zhafran Akbar",
+      "bphTitle": null,
+      "division": "Divisi Logistik",
+      "title": "Anggota",
+      "role": "member",
+      "username": "riza.zhafran",
+      "programIds": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": [
+        4
+      ]
+    },
+    {
+      "name": "Muhammad Rofi Prayoga",
+      "bphTitle": null,
+      "division": "Divisi Logistik",
+      "title": "Anggota",
+      "role": "member",
+      "username": "muhammad.rofi",
+      "programIds": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    },
+    {
+      "name": "Nanda Salma Sekar Aurellia",
+      "bphTitle": null,
+      "division": "Divisi Logistik",
+      "title": "Anggota",
+      "role": "member",
+      "username": "nanda.salma",
+      "programIds": [
+        1,
+        3,
+        4,
+        6
+      ],
+      "coordinatorProgramIds": []
+    }
+  ],
+  "programs": [
+    {
+      "id": 1,
+      "name": "MD 3 (Video)",
+      "coordinatorName": "Angelica Ferindra Sitorus",
+      "members": [
+        "Angelica Ferindra Sitorus",
+        "Kesya Tria Ramadhani",
+        "Riza Zhafran Akbar",
+        "Muhammad Rofi Prayoga",
+        "Zidan Maulana Hakeem",
+        "Maydhira Dyaniputri Nauli Panjaitan",
+        "Aulia Cantika Sardjono",
+        "Muhammad Ishaq Malik",
+        "Yenoveva Susieandra",
+        "Antarest Erland Prasetyo",
+        "Alfath Akbar Yudianto",
+        "Siska Fatika Ambarani",
+        "Salsabillah Ramadhani",
+        "Mutia Safiya Uzma",
+        "Dinda Dea Novita",
+        "Zukhuvron Akbar Sriraka",
+        "Revana Trisyani Virdayanti",
+        "Finola Patricia Manullang",
+        "Tiara Oktaverina Sih Wulandari",
+        "Nanda Salma Sekar Aurellia",
+        "Azzam Syaiful Islam",
+        "Muhammad Danial Irfani",
+        "Btari Adine Listyaningrum",
+        "Fitri Khammilia",
+        "Hany Ramadhani",
+        "Astama Naufal Setiawanto",
+        "Muhammad ihsan siregar",
+        "Rafaella Chika Atmaja",
+        "Chiko Oriza Destano",
+        "Dzikri Wikananda Ernanto"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "MD 2 (Kolam ikan)",
+      "coordinatorName": "Chiko Oriza Destano",
+      "members": [
+        "Chiko Oriza Destano",
+        "Hany Ramadhani",
+        "Fitri Khammilia",
+        "Dzikri Wikananda Ernanto",
+        "Finola Patricia Manullang",
+        "Angelica Ferindra Sitorus",
+        "Kesya Tria Ramadhani",
+        "Riza Zhafran Akbar",
+        "Muhammad Rofi Prayoga",
+        "Zidan Maulana Hakeem",
+        "Astama Naufal Setiawanto",
+        "Alfath Akbar Yudianto",
+        "Yenoveva Susieandra",
+        "Azzam Syaiful Islam",
+        "Muhammad ihsan siregar"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "MD 1 (Sumurboto)",
+      "coordinatorName": "Tiara Oktaverina Sih Wulandari",
+      "members": [
+        "Tiara Oktaverina Sih Wulandari",
+        "Maydhira Dyaniputri Nauli Panjaitan",
+        "Muhammad Danial Irfani",
+        "Salsabillah Ramadhani",
+        "Mutia Safiya Uzma",
+        "Dinda Dea Novita",
+        "Zukhuvron Akbar Sriraka",
+        "Revana Trisyani Virdayanti",
+        "Btari Adine Listyaningrum",
+        "Nanda Salma Sekar Aurellia",
+        "Muhammad Ishaq Malik",
+        "Aulia Cantika Sardjono",
+        "Rafaella Chika Atmaja",
+        "Antarest Erland Prasetyo",
+        "Siska Fatika Ambarani"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Program Penghijauan",
+      "coordinatorName": "Riza Zhafran Akbar",
+      "members": [
+        "Riza Zhafran Akbar",
+        "Chiko Oriza Destano",
+        "Dzikri Wikananda Ernanto",
+        "Muhammad Rofi Prayoga",
+        "Hany Ramadhani",
+        "Fitri Khammilia",
+        "Zidan Maulana Hakeem",
+        "Siska Fatika Ambarani",
+        "Muhammad Ishaq Malik",
+        "Nanda Salma Sekar Aurellia",
+        "Muhammad ihsan siregar",
+        "Astama Naufal Setiawanto",
+        "Maydhira Dyaniputri Nauli Panjaitan",
+        "Aulia Cantika Sardjono",
+        "Btari Adine Listyaningrum"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Program Vertical Garden",
+      "coordinatorName": "Zukhuvron Akbar Sriraka",
+      "members": [
+        "Zukhuvron Akbar Sriraka",
+        "Alfath Akbar Yudianto",
+        "Salsabillah Ramadhani",
+        "Mutia Safiya Uzma",
+        "Dinda Dea Novita",
+        "Kesya Tria Ramadhani",
+        "Angelica Ferindra Sitorus",
+        "Finola Patricia Manullang",
+        "Tiara Oktaverina Sih Wulandari",
+        "Antarest Erland Prasetyo",
+        "Muhammad Danial Irfani",
+        "Azzam Syaiful Islam",
+        "Rafaella Chika Atmaja",
+        "Revana Trisyani Virdayanti",
+        "Yenoveva Susieandra"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Program Sosmas - Soshum",
+      "coordinatorName": "Muhammad Ishaq Malik",
+      "members": [
+        "Muhammad Ishaq Malik",
+        "Kesya Tria Ramadhani",
+        "Muhammad Rofi Prayoga",
+        "Zidan Maulana Hakeem",
+        "Riza Zhafran Akbar",
+        "Salsabillah Ramadhani",
+        "Dinda Dea Novita",
+        "Zukhuvron Akbar Sriraka",
+        "Maydhira Dyaniputri Nauli Panjaitan",
+        "Aulia Cantika Sardjono",
+        "Nanda Salma Sekar Aurellia",
+        "Siska Fatika Ambarani",
+        "Rafaella Chika Atmaja",
+        "Mutia Safiya Uzma",
+        "Hany Ramadhani"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Program Sosmas-Saintek",
+      "coordinatorName": "Alfath Akbar Yudianto",
+      "members": [
+        "Alfath Akbar Yudianto",
+        "Muhammad ihsan siregar",
+        "Azzam Syaiful Islam",
+        "Tiara Oktaverina Sih Wulandari",
+        "Fitri Khammilia",
+        "Muhammad Danial Irfani",
+        "Btari Adine Listyaningrum",
+        "Finola Patricia Manullang",
+        "Angelica Ferindra Sitorus",
+        "Revana Trisyani Virdayanti",
+        "Yenoveva Susieandra",
+        "Chiko Oriza Destano",
+        "Dzikri Wikananda Ernanto",
+        "Astama Naufal Setiawanto",
+        "Antarest Erland Prasetyo"
+      ]
+    }
+  ]
+}
