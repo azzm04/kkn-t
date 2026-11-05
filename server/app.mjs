@@ -10,6 +10,8 @@ import { openStore, now, hashPassword, checkPassword, digest } from './db.mjs';
 import { sendReport } from './reports.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const wibFormatter = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
+const wib = value => value ? `${wibFormatter.format(new Date(value))} WIB` : '';
 const MAX_FILE = 5 * 1024 * 1024;
 const fail = (status, message) => { const error = new Error(message); error.status = status; throw error; };
 const text = (value, label, max = 500, required = false) => {
@@ -188,6 +190,21 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     if (!manageActivity(req.user, data)) fail(403, 'Tidak berhak mengelola program tujuan.');
     const result = atomic(() => { const saved = update('activities', old.id, { ...old, ...data, updatedAt: now() }); audit(req.user.id, 'activity.update', 'activity', old.id, { before: old, after: saved }); return saved; });
     res.json(activityView(result, req.user));
+  });
+  app.delete('/api/activities/:id', auth, changedPassword, (req, res) => {
+    const target = activity(req.params.id);
+    if (!manageActivity(req.user, target)) fail(403, 'Hanya pembuat kegiatan atau superadmin dapat menghapus.');
+    const attendanceRows = db.prepare('SELECT id,data FROM attendance WHERE activityId=?').all(target.id).map(unpack);
+    // Deleting an activity that already has attendance records erases kehadiran — restrict to superadmin.
+    if (attendanceRows.length && req.user.role !== 'superadmin') fail(409, 'Kegiatan sudah memiliki data absensi. Minta superadmin untuk menghapus.');
+    atomic(() => {
+      const ids = attendanceRows.map(row => row.id);
+      if (ids.length) db.prepare(`DELETE FROM files WHERE kind='attendance' AND entityId IN (${ids.map(() => '?').join(',')})`).run(...ids);
+      db.prepare('DELETE FROM attendance WHERE activityId=?').run(target.id);
+      db.prepare('DELETE FROM activities WHERE id=?').run(target.id);
+      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length });
+    });
+    res.json({ ok: true });
   });
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 3, fields: 20, fieldSize: 100000, parts: 24 } });
@@ -376,17 +393,17 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       for (const id of ids) {
         if (subjectId && id !== subjectId) continue;
         const row = submitted.find(r => r.userId === id);
-        rows.push({ activity: a.title, user: user(id)?.name || row?.userName, kind: row?.kind || '-', status: row?.status || 'belum mengisi', confirmed: row?.status === 'approved' ? row.kind : '-', reason: row?.reason || '', submitted: row?.submittedAt || '', reviewed: row?.reviewedAt || '', reviewer: row?.reviewerId ? user(row.reviewerId)?.name : '', rejection: row?.rejectionReason || '' });
+        rows.push({ activity: a.title, user: user(id)?.name || row?.userName, kind: row?.kind || '-', status: row?.status || 'belum mengisi', confirmed: row?.status === 'approved' ? row.kind : '-', reason: row?.reason || '', submitted: wib(row?.submittedAt), reviewed: wib(row?.reviewedAt), reviewer: row?.reviewerId ? user(row.reviewerId)?.name : '', rejection: row?.rejectionReason || '' });
       }
     }
-    await sendReport(res, format, 'rekap-absensi', 'Rekap Absensi', [['Kegiatan', 'activity', 35], ['Nama', 'user', 35], ['Pengajuan', 'kind'], ['Status Persetujuan', 'status'], ['Kehadiran Terverifikasi', 'confirmed'], ['Alasan', 'reason', 40], ['Dikirim (UTC)', 'submitted', 28], ['Ditinjau (UTC)', 'reviewed', 28], ['Peninjau', 'reviewer', 30], ['Alasan Penolakan', 'rejection', 40]], rows);
+    await sendReport(res, format, 'rekap-absensi', 'Rekap Absensi', [['Kegiatan', 'activity', 35], ['Nama', 'user', 35], ['Pengajuan', 'kind'], ['Status Persetujuan', 'status'], ['Kehadiran Terverifikasi', 'confirmed'], ['Alasan', 'reason', 40], ['Dikirim (WIB)', 'submitted', 28], ['Ditinjau (WIB)', 'reviewed', 28], ['Peninjau', 'reviewer', 30], ['Alasan Penolakan', 'rejection', 40]], rows);
   });
   app.get('/api/export/finance', auth, async (req, res) => {
     const format = exportFormat(req);
     const filter = req.query.programId ? programId(req.query.programId) : null;
     const programs = programRows();
-    const rows = all('transactions').filter(t => !filter || t.programId === filter).map(t => ({ ...t, program: programs.find(p => p.id === t.programId)?.name || 'Umum', createdByName: user(t.createdBy)?.name || t.createdByName }));
-    await sendReport(res, format, 'rekap-anggaran', 'Rekap Anggaran', [['Tanggal', 'date'], ['Jenis', 'type'], ['Judul', 'title', 40], ['Kategori', 'category'], ['Nominal (IDR)', 'amount'], ['Program', 'program', 35], ['Catatan', 'notes', 40], ['Diperbarui (UTC)', 'updatedAt', 28], ['Dicatat oleh', 'createdByName', 30]], rows);
+    const rows = all('transactions').filter(t => !filter || t.programId === filter).map(t => ({ ...t, program: programs.find(p => p.id === t.programId)?.name || 'Umum', createdByName: user(t.createdBy)?.name || t.createdByName, updatedAt: wib(t.updatedAt) }));
+    await sendReport(res, format, 'rekap-anggaran', 'Rekap Anggaran', [['Tanggal', 'date'], ['Jenis', 'type'], ['Judul', 'title', 40], ['Kategori', 'category'], ['Nominal (IDR)', 'amount'], ['Program', 'program', 35], ['Catatan', 'notes', 40], ['Diperbarui (WIB)', 'updatedAt', 28], ['Dicatat oleh', 'createdByName', 30]], rows);
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
   app.use(express.static(path.join(root, 'dist'), { index: false, dotfiles: 'deny' }));

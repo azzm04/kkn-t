@@ -239,6 +239,10 @@ test('isolated real SQLite backend integration', async t => {
     assert.match(response.headers.get('content-disposition'), /attachment.*\.xlsx/);
     const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
     const sheet = workbook.worksheets[0]; assert.equal(sheet.rowCount, 31);
+    assert.equal(sheet.getRow(1).getCell(7).value, 'Dikirim (WIB)');
+    assert.equal(sheet.getRow(1).getCell(8).value, 'Ditinjau (WIB)');
+    const submittedCells = sheet.getRows(2, 30).map(row => row.values[7]).filter(Boolean);
+    assert.ok(submittedCells.length && submittedCells.every(v => /WIB$/.test(v) && !/\dZ$/.test(v)), 'export timestamps must be WIB, not raw UTC');
     const rows = sheet.getRows(2, 30).map(row => row.values);
     assert.ok(rows.some(row => row[4] === 'belum mengisi'));
     const pending = rows.find(row => row[2] === chair.user.name); assert.equal(pending[4], 'pending'); assert.equal(pending[5], '-');
@@ -286,6 +290,29 @@ test('isolated real SQLite backend integration', async t => {
     await request('/api/auth/logout', { cookie: another.cookie, method: 'POST' });
     await request('/api/auth/logout', { cookie: member.cookie, method: 'POST' });
     await request('/api/auth/me', { cookie: member.cookie, status: 401 });
+  });
+  await t.test('activity deletion: creator/superadmin only, attendance guard, cascade and audit', async () => {
+    const freshChair = await login('antarest.erland');
+    const freshMember = await login('astama.naufal');
+    const freshCoordinator = await login('chiko.oriza');
+    // Unauthenticated and ineligible members cannot delete.
+    const chairEvent = await postEvent(freshChair);
+    await request(`/api/activities/${chairEvent.id}`, { method: 'DELETE', status: 401 });
+    await request(`/api/activities/${chairEvent.id}`, { cookie: freshMember.cookie, method: 'DELETE', status: 403 });
+    // Creator deletes own activity with no attendance.
+    await request(`/api/activities/${chairEvent.id}`, { cookie: freshChair.cookie, method: 'DELETE' });
+    await request(`/api/activities/${chairEvent.id}`, { status: 404 });
+    // Coordinator can delete own program activity; once it has attendance only superadmin may.
+    const owned = await postEvent(freshCoordinator, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
+    const attendance = (await request(`/api/activities/${owned.id}/attendance`, { cookie: freshMember.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png]]), status: 201 })).body;
+    await request(`/api/activities/${owned.id}`, { cookie: freshCoordinator.cookie, method: 'DELETE', status: 409 });
+    await request(`/api/activities/${owned.id}`, { cookie: admin.cookie, method: 'DELETE' });
+    // Cascade: activity gone, its attendance gone, and evidence file no longer downloadable.
+    await request(`/api/activities/${owned.id}`, { status: 404 });
+    await request(`/api/activities/${owned.id}/attendance`, { cookie: admin.cookie, status: 404 });
+    await request(`/api/files/${attendance.photoId}`, { cookie: admin.cookie, status: 404 });
+    const log = (await request('/api/audit', { cookie: admin.cookie })).body;
+    assert.ok(log.some(entry => entry.action === 'activity.delete' && entry.entityId === owned.id && entry.details.removedAttendance === 1));
   });
   await t.test('SQLite survives app recreation without reseeding credentials or data', async () => {
     const original = readFileSync(credentialPath);

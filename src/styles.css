@@ -168,6 +168,65 @@ a svg {
   padding: 9px 14px;
   font-size: 12px;
 }
+.button.danger {
+  background: #8f2525;
+  border-color: #8f2525;
+  color: #f7f5eb;
+}
+.button.danger:hover {
+  background: #7a1f1f;
+  box-shadow: 0 3px 10px #8f252522;
+}
+.button.ghost {
+  background: transparent;
+  color: var(--forest);
+  border-color: #bdc8b9;
+}
+.button.ghost:hover {
+  background: #e8eddf;
+}
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(23, 63, 53, 0.42);
+  backdrop-filter: blur(3px);
+  animation: fade-in 0.18s ease;
+}
+.modal {
+  width: min(460px, 100%);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 28px;
+  box-shadow: 0 24px 60px rgba(23, 63, 53, 0.22);
+}
+.modal h2 {
+  margin: 0 0 12px;
+}
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay {
+    animation: none;
+  }
+}
 .icon-button {
   width: 44px;
   height: 44px;

@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   Search,
   FileText,
+  Trash2,
+  LoaderCircle,
 } from "lucide-react";
 import {
   api,
@@ -345,6 +347,60 @@ export function ActivityDetail() {
     </div>
   );
 }
+function DeleteActivity({ activity: a, user }) {
+  const navigate = useNavigate();
+  const s = useSubmit();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="danger" onClick={() => setOpen(true)}>
+        <Trash2 size={17} /> Hapus
+      </Button>
+      {open && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi hapus kegiatan"
+          onClick={(e) => e.target === e.currentTarget && setOpen(false)}
+        >
+          <div className="modal">
+            <h2>Hapus kegiatan ini?</h2>
+            <p className="prose">
+              Kegiatan <strong>{a.title}</strong> akan dihapus permanen beserta
+              seluruh data absensi dan bukti kehadirannya. Tindakan ini tidak
+              dapat dibatalkan.
+            </p>
+            <ErrorNotice message={s.error} />
+            <div className="modal-actions">
+              <Button variant="ghost" onClick={() => setOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                variant="danger"
+                disabled={s.busy}
+                onClick={() =>
+                  s.run(async () => {
+                    await api(`/activities/${a.id}`, { method: "DELETE" });
+                    navigate("/kegiatan");
+                  }, "Kegiatan dihapus.")
+                }
+              >
+                {s.busy ? (
+                  <>
+                    <LoaderCircle size={18} className="spin" /> Menghapus…
+                  </>
+                ) : (
+                  "Ya, hapus"
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 function ActivityContent({ activity: a, reload, user }) {
   const attendance = useResource(
     user ? `/activities/${a.id}/attendance` : null,
@@ -359,9 +415,12 @@ function ActivityContent({ activity: a, reload, user }) {
         description={a.description}
       >
         {a.canManage && (
-          <ActionLink to={`/kegiatan/${a.id}/edit`} variant="secondary">
-            <Pencil size={17} /> Sunting
-          </ActionLink>
+          <>
+            <ActionLink to={`/kegiatan/${a.id}/edit`} variant="secondary">
+              <Pencil size={17} /> Sunting
+            </ActionLink>
+            <DeleteActivity activity={a} user={user} />
+          </>
         )}
       </PageHead>
       <div className="detail-grid">
