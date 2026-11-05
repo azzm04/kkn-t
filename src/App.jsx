@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useState, Component } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  Component,
+} from "react";
 import {
   BrowserRouter,
   Routes,
@@ -70,16 +76,57 @@ function RouteFocus() {
 }
 function Drawer({ children, buttonLabel = "Buka navigasi" }) {
   const ref = useRef(),
+    timerRef = useRef(),
+    [isOpen, setIsOpen] = useState(false),
     location = useLocation();
+
+  const closeDrawer = useCallback(() => {
+    const dialog = ref.current;
+    if (!dialog?.open || dialog.classList.contains("is-closing")) return;
+    window.clearTimeout(timerRef.current);
+    dialog.classList.remove("is-open");
+    dialog.classList.add("is-closing");
+    setIsOpen(false);
+    const reduced = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    timerRef.current = window.setTimeout(
+      () => {
+        dialog.close();
+        dialog.classList.remove("is-closing");
+      },
+      reduced ? 0 : 300,
+    );
+  }, []);
+
+  const openDrawer = () => {
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    window.clearTimeout(timerRef.current);
+    dialog.classList.remove("is-closing", "is-open");
+    dialog.showModal();
+    setIsOpen(true);
+    // Paksa browser membaca posisi awal di luar layar sebelum transisi dimulai.
+    void dialog.offsetWidth;
+    dialog.classList.add("is-open");
+  };
+
   useEffect(() => {
-    ref.current?.close();
-  }, [location.pathname]);
+    closeDrawer();
+  }, [location.pathname, closeDrawer]);
+
+  useEffect(
+    () => () => window.clearTimeout(timerRef.current),
+    [],
+  );
+
   return (
     <>
       <button
         className="icon-button mobile-menu-button"
         aria-label={buttonLabel}
-        onClick={() => ref.current.showModal()}
+        aria-expanded={isOpen}
+        onClick={openDrawer}
       >
         <Menu size={22} />
       </button>
@@ -87,8 +134,16 @@ function Drawer({ children, buttonLabel = "Buka navigasi" }) {
         ref={ref}
         aria-label="Navigasi"
         className="mobile-drawer"
+        onCancel={(e) => {
+          e.preventDefault();
+          closeDrawer();
+        }}
         onClick={(e) => {
-          if (e.target === e.currentTarget) e.currentTarget.close();
+          if (e.target === e.currentTarget) closeDrawer();
+        }}
+        onClose={() => {
+          ref.current?.classList.remove("is-open", "is-closing");
+          setIsOpen(false);
         }}
       >
         <div className="drawer-inner">
@@ -97,7 +152,7 @@ function Drawer({ children, buttonLabel = "Buka navigasi" }) {
             <button
               className="icon-button"
               aria-label="Tutup navigasi"
-              onClick={() => ref.current.close()}
+              onClick={closeDrawer}
             >
               <X size={23} />
             </button>
