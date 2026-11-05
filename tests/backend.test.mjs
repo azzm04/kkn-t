@@ -314,6 +314,39 @@ test('isolated real SQLite backend integration', async t => {
     const log = (await request('/api/audit', { cookie: admin.cookie })).body;
     assert.ok(log.some(entry => entry.action === 'activity.delete' && entry.entityId === owned.id && entry.details.removedAttendance === 1));
   });
+  await t.test('activity documentation: managers and PDD add, all members view, uploader/manager/superadmin delete', async () => {
+    const pdd = await login('dinda.dea'); // Ketua Divisi PDD
+    const pddMember = await login('rafaella.chika'); // anggota Divisi PDD
+    const outsider = await login('astama.naufal'); // Divisi Acara, bukan pengelola
+    const docEvent = await postEvent(chair);
+    // Non-manager non-PDD cannot add documentation.
+    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: outsider.cookie, method: 'POST', body: form({ caption: 'coba' }, [['photos', png]]), status: 403 });
+    // PDD member (not a manager) can add — even to a rapat they don't manage.
+    const added = (await request(`/api/activities/${docEvent.id}/documentation`, { cookie: pddMember.cookie, method: 'POST', body: form({ caption: 'Foto rapat' }, [['photos', png], ['photos', png]]), status: 201 })).body;
+    assert.equal(added.added, 2); assert.equal(added.documentation.length, 2);
+    // Manager (chair) can also add.
+    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
+    // Any authenticated member sees documentation in the detail payload and can fetch the file.
+    const detail = (await request(`/api/activities/${docEvent.id}`, { cookie: outsider.cookie })).body;
+    assert.equal(detail.documentation.length, 3);
+    assert.ok(detail.documentation.every(d => d.fileId > 0 && d.uploaderName));
+    await request(`/api/files/${detail.documentation[0].fileId}`, { cookie: outsider.cookie, raw: true });
+    // Outsider cannot delete someone else's documentation; uploader can delete own.
+    const ownDoc = added.documentation[0];
+    await request(`/api/documentation/${ownDoc.id}`, { cookie: outsider.cookie, method: 'DELETE', status: 403 });
+    await request(`/api/documentation/${ownDoc.id}`, { cookie: pddMember.cookie, method: 'DELETE' });
+    // Manager can delete any documentation; superadmin too.
+    const afterDelete = (await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body;
+    assert.equal(afterDelete.documentation.length, 2);
+    await request(`/api/documentation/${afterDelete.documentation[0].id}`, { cookie: chair.cookie, method: 'DELETE' });
+    await request(`/api/documentation/${afterDelete.documentation[1].id}`, { cookie: admin.cookie, method: 'DELETE' });
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation.length, 0);
+    // Non-image rejected by signature check.
+    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: pdd.cookie, method: 'POST', body: form({}, [['photos', Buffer.from('not-an-image')]]), status: 400 });
+    // canDocument flag exposed correctly per role.
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: pdd.cookie })).body.canDocument, true);
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: outsider.cookie })).body.canDocument, false);
+  });
   await t.test('SQLite survives app recreation without reseeding credentials or data', async () => {
     const original = readFileSync(credentialPath);
     await new Promise(resolve => server.close(resolve)); app.locals.close();

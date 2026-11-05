@@ -214,6 +214,73 @@ a svg {
   justify-content: flex-end;
   margin-top: 22px;
 }
+.doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  margin-top: 4px;
+}
+.doc-item {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.doc-item a {
+  display: block;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  aspect-ratio: 4 / 3;
+  background: var(--sage);
+}
+.doc-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.2s;
+}
+.doc-item a:hover img {
+  transform: scale(1.03);
+}
+.doc-item figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.doc-caption {
+  font-size: 13px;
+  color: var(--forest);
+}
+.doc-remove {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 5px 9px;
+  min-height: 32px;
+  border: 1px solid #d8bcbc;
+  border-radius: 7px;
+  background: transparent;
+  color: #8f2525;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s;
+}
+.doc-remove:hover {
+  background: #f6e9e9;
+}
+.doc-form {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 @keyframes fade-in {
   from {
     opacity: 0;

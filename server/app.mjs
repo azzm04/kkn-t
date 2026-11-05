@@ -41,6 +41,9 @@ const passwordValid = value => {
 const privileged = user => user && ['superadmin', 'bph'].includes(user.role);
 const financeManager = user => user && (user.role === 'superadmin' || (user.role === 'bph' && /^Bendahara\b/i.test(user.bphTitle || '')));
 const manageActivity = (user, activity) => user && (privileged(user) || (activity.programId && user.coordinatorProgramIds.includes(activity.programId)));
+const isPDD = user => user?.division === 'Divisi PDD';
+// Documentation (foto kegiatan) may be added by activity managers and by any active PDD member.
+const canDocument = (user, activity) => user?.active && (manageActivity(user, activity) || isPDD(user));
 const approveActivity = (user, activity) => user && (user.role === 'superadmin' || user.id === activity.creatorId);
 const inspectActivity = (user, activity) => privileged(user) || user?.id === activity.creatorId;
 const eligible = (user, activity) => Boolean(user?.active && (activity.targetType === 'all' || (activity.targetType === 'division' && activity.targetIds.includes(user.division)) || (activity.targetType === 'program' && activity.targetIds.some(id => user.programIds.includes(id))) || (activity.targetType === 'members' && activity.targetIds.includes(user.id))));
@@ -78,16 +81,19 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   const changedPassword = (req, res, next) => req.user?.mustChangePassword ? res.status(403).json({ error: 'Ganti kata sandi sementara melalui Pengaturan terlebih dahulu.', code: 'PASSWORD_CHANGE_REQUIRED' }) : next();
   const activity = id => get('activities', integer(id)) || fail(404, 'Kegiatan tidak ditemukan.');
   const attendanceView = row => ({ ...row, userName: user(row.userId)?.name || row.userName, reviewerName: row.reviewerId ? user(row.reviewerId)?.name || row.reviewerName : null });
-  const activityView = (a, current) => {
+  const documentationRows = activityId => db.prepare('SELECT id,data,fileId FROM documentation WHERE activityId=? ORDER BY id DESC').all(activityId).map(r => { const d = JSON.parse(r.data); return { id: Number(r.id), fileId: Number(r.fileId), uploaderId: d.uploaderId, uploaderName: user(d.uploaderId)?.name || d.uploaderName, caption: d.caption || '', createdAt: d.createdAt }; });
+  const activityView = (a, current, detail = false) => {
     const result = { ...a, creatorName: user(a.creatorId)?.name || a.creatorName };
     // Individual invitation identities are not public organization metadata.
     if (!current && result.targetType === 'members') result.targetIds = [];
     if (current) {
       result.canManage = Boolean(manageActivity(current, a));
       result.canApprove = Boolean(approveActivity(current, a));
+      result.canDocument = Boolean(canDocument(current, a));
       result.eligible = eligible(current, a);
       const own = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, current.id));
       result.myAttendance = own ? attendanceView(own) : null;
+      if (detail) result.documentation = documentationRows(a.id).map(doc => ({ ...doc, canRemove: current.role === 'superadmin' || doc.uploaderId === current.id || Boolean(manageActivity(current, a)) }));
     }
     return result;
   };
@@ -144,7 +150,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   });
   app.get('/api/programs', (req, res) => res.json(programRows()));
   app.get('/api/activities', (req, res) => res.json(all('activities').map(a => activityView(a, req.user))));
-  app.get('/api/activities/:id', (req, res) => res.json(activityView(activity(req.params.id), req.user)));
+  app.get('/api/activities/:id', (req, res) => res.json(activityView(activity(req.params.id), req.user, true)));
   app.get('/api/public/overview', (req, res) => {
     const active = users().filter(u => u.active);
     const programs = programRows();
@@ -201,13 +207,17 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       const ids = attendanceRows.map(row => row.id);
       if (ids.length) db.prepare(`DELETE FROM files WHERE kind='attendance' AND entityId IN (${ids.map(() => '?').join(',')})`).run(...ids);
       db.prepare('DELETE FROM attendance WHERE activityId=?').run(target.id);
+      const docFileIds = db.prepare('SELECT fileId FROM documentation WHERE activityId=?').all(target.id).map(r => r.fileId);
+      db.prepare('DELETE FROM documentation WHERE activityId=?').run(target.id);
+      if (docFileIds.length) db.prepare(`DELETE FROM files WHERE id IN (${docFileIds.map(() => '?').join(',')})`).run(...docFileIds);
       db.prepare('DELETE FROM activities WHERE id=?').run(target.id);
-      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length });
+      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length, removedDocumentation: docFileIds.length });
     });
     res.json({ ok: true });
   });
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 3, fields: 20, fieldSize: 100000, parts: 24 } });
+  const uploadDocs = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 10, fields: 20, fieldSize: 100000, parts: 32 } });
   function validateFile(file, allowPDF = false) {
     const bytes = file.buffer;
     let mime;
@@ -277,9 +287,47 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     if (file.kind === 'attendance') {
       const row = get('attendance', file.entityId);
       if (!row || !(row.userId === req.user.id || inspectActivity(req.user, activity(row.activityId)))) fail(403, 'Tidak berhak mengakses bukti absensi ini.');
+    } else if (file.kind === 'documentation') {
+      // Documentation photos are visible to any authenticated member (transparansi tim).
+      if (!db.prepare('SELECT id FROM documentation WHERE fileId=?').get(file.id)) fail(404, 'Berkas tidak ditemukan.');
     } else if (file.kind !== 'finance' || !get('transactions', file.entityId)) fail(404, 'Berkas tidak ditemukan.');
     res.set('Content-Security-Policy', "default-src 'none'; sandbox");
     res.attachment(file.name).type(file.mime).send(Buffer.from(file.bytes));
+  });
+  app.get('/api/activities/:id/documentation', auth, (req, res) => res.json(documentationRows(activity(req.params.id).id)));
+  app.post('/api/activities/:id/documentation', auth, changedPassword, uploadDocs.array('photos', 10), (req, res) => {
+    const a = activity(req.params.id);
+    if (!canDocument(req.user, a)) fail(403, 'Hanya pengelola kegiatan atau Divisi PDD yang dapat menambah dokumentasi.');
+    if (!req.files?.length) fail(400, 'Pilih setidaknya satu foto dokumentasi.');
+    const existing = db.prepare('SELECT COUNT(*) AS n FROM documentation WHERE activityId=?').get(a.id).n;
+    if (existing + req.files.length > 50) fail(400, 'Maksimal 50 foto dokumentasi per kegiatan.');
+    const caption = text(req.body.caption, 'Keterangan', 500);
+    const photos = req.files.map(f => validateFile(f));
+    const result = atomic(() => {
+      const created = photos.map(photo => {
+        // Save the file first so the documentation row can satisfy the NOT NULL fileId FK,
+        // then backfill the file's entityId to point at the documentation row.
+        const fileId = saveFile(photo, 'documentation', 0);
+        const id = Number(db.prepare('INSERT INTO documentation(activityId,fileId,data) VALUES (?,?,?)').run(a.id, fileId, JSON.stringify({ uploaderId: req.user.id, uploaderName: req.user.name, caption, createdAt: now() })).lastInsertRowid);
+        db.prepare("UPDATE files SET entityId=? WHERE id=?").run(id, fileId);
+        return id;
+      });
+      audit(req.user.id, 'documentation.add', 'activity', a.id, { count: created.length });
+      return created;
+    });
+    res.status(201).json({ added: result.length, documentation: documentationRows(a.id) });
+  });
+  app.delete('/api/documentation/:id', auth, changedPassword, (req, res) => {
+    const row = db.prepare('SELECT id,data,fileId,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
+    const data = JSON.parse(row.data);
+    const a = activity(row.activityId);
+    if (!(req.user.role === 'superadmin' || data.uploaderId === req.user.id || manageActivity(req.user, a))) fail(403, 'Tidak berhak menghapus dokumentasi ini.');
+    atomic(() => {
+      db.prepare('DELETE FROM documentation WHERE id=?').run(row.id);
+      db.prepare('DELETE FROM files WHERE id=?').run(row.fileId);
+      audit(req.user.id, 'documentation.delete', 'activity', Number(row.activityId), { documentationId: Number(row.id) });
+    });
+    res.json({ ok: true });
   });
 
   const transactionView = row => ({ ...row, createdByName: user(row.createdBy)?.name || row.createdByName, files: db.prepare("SELECT id,name FROM files WHERE kind='finance' AND entityId=? ORDER BY id").all(row.id) });

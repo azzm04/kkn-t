@@ -18,6 +18,7 @@ import {
   FileText,
   Trash2,
   LoaderCircle,
+  ImagePlus,
 } from "lucide-react";
 import {
   api,
@@ -401,6 +402,119 @@ function DeleteActivity({ activity: a, user }) {
     </>
   );
 }
+function DocumentationSection({ activity: a, reload }) {
+  const s = useSubmit();
+  const docs = a.documentation || [];
+  const inputRef = React.useRef(null);
+  async function submit(e) {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const files = inputRef.current?.files;
+    if (!files || !files.length) {
+      s.setError("Pilih setidaknya satu foto dokumentasi.");
+      return;
+    }
+    const ok = await s.run(async () => {
+      const data = new FormData(el);
+      await api(`/activities/${a.id}/documentation`, {
+        method: "POST",
+        body: data,
+      });
+      el.reset();
+      reload();
+    }, "Dokumentasi ditambahkan.");
+    if (!ok) return;
+  }
+  async function remove(id) {
+    await s.run(async () => {
+      await api(`/documentation/${id}`, { method: "DELETE" });
+      reload();
+    }, "Dokumentasi dihapus.");
+  }
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <ImagePlus size={20} />
+        <h2>Dokumentasi kegiatan</h2>
+      </div>
+      {docs.length ? (
+        <div className="doc-grid">
+          {docs.map((d) => (
+            <figure className="doc-item" key={d.id}>
+              <a
+                href={`/api/files/${d.fileId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <img
+                  src={`/api/files/${d.fileId}`}
+                  alt={d.caption || `Dokumentasi oleh ${d.uploaderName}`}
+                  loading="lazy"
+                />
+              </a>
+              <figcaption>
+                {d.caption && <span className="doc-caption">{d.caption}</span>}
+                <small className="muted">
+                  {d.uploaderName} · {dateTime(d.createdAt)}
+                </small>
+                {d.canRemove && (
+                  <button
+                    type="button"
+                    className="doc-remove"
+                    onClick={() => remove(d.id)}
+                    disabled={s.busy}
+                    aria-label={`Hapus dokumentasi oleh ${d.uploaderName}`}
+                  >
+                    <Trash2 size={15} /> Hapus
+                  </button>
+                )}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <p className="prose muted">
+          Belum ada dokumentasi. Pengelola kegiatan dan Divisi PDD dapat
+          mengunggah foto kegiatan di sini.
+        </p>
+      )}
+      {a.canDocument && (
+        <form className="doc-form" onSubmit={submit}>
+          <ErrorNotice message={s.error} />
+          <Success message={s.success} />
+          <Field
+            label="Tambah foto dokumentasi"
+            hint="Format JPG atau PNG, maksimal 5 MB per foto. Bisa pilih beberapa sekaligus."
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              name="photos"
+              accept="image/jpeg,image/png"
+              multiple
+              onChange={(e) => {
+                const tooBig = Array.from(e.target.files).find(
+                  (f) => f.size > 5 * 1024 * 1024,
+                );
+                e.target.setCustomValidity(
+                  tooBig ? "Setiap foto maksimal 5 MB." : "",
+                );
+              }}
+            />
+          </Field>
+          <Field label="Keterangan (opsional)">
+            <input
+              name="caption"
+              maxLength={500}
+              placeholder="Misal: Dokumentasi rapat koordinasi"
+            />
+          </Field>
+          <Submit busy={s.busy}>Unggah dokumentasi</Submit>
+        </form>
+      )}
+    </section>
+  );
+}
 function ActivityContent({ activity: a, reload, user }) {
   const attendance = useResource(
     user ? `/activities/${a.id}/attendance` : null,
@@ -471,6 +585,7 @@ function ActivityContent({ activity: a, reload, user }) {
                 "Belum ada catatan. Pengelola dapat melengkapinya setelah kegiatan berlangsung."}
             </p>
           </section>
+          {user && <DocumentationSection activity={a} reload={reload} />}
         </div>
         <div>
           {!user ? (
