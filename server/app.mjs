@@ -103,6 +103,90 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const active = users().filter(u => u.active);
     return db.prepare('SELECT * FROM programs ORDER BY id').all().map(p => ({ ...p, coordinatorName: active.filter(u => u.coordinatorProgramIds.includes(p.id)).map(u => u.name).join(', '), memberCount: active.filter(u => u.programIds.includes(p.id)).length, members: active.filter(u => u.programIds.includes(p.id)).map(u => u.name) }));
   };
+  const queryDate = (value, label) => {
+    if (value === undefined || value === '') return '';
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) fail(400, `${label} tidak valid.`);
+    const [year, month, day] = value.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (month < 1 || month > 12 || day < 1 || day > daysInMonth) fail(400, `${label} tidak valid.`);
+    return value;
+  };
+  function attendanceSummary(query = {}) {
+    const activeUsers = users().filter(candidate => candidate.active);
+    const type = query.type ? choice(query.type, ['all', 'rapat', 'proker'], 'Jenis kegiatan') : 'all';
+    const division = text(query.division, 'Divisi', 120);
+    const search = text(query.search, 'Pencarian', 120).toLocaleLowerCase('id-ID');
+    const from = queryDate(query.from, 'Tanggal awal');
+    const to = queryDate(query.to, 'Tanggal akhir');
+    if (from && to && from > to) fail(400, 'Tanggal awal harus sebelum tanggal akhir.');
+    const divisions = [...new Set(activeUsers.map(candidate => candidate.division).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
+    if (division && !divisions.includes(division)) fail(400, 'Divisi tidak ditemukan.');
+    const fromTime = from ? Date.parse(`${from}T00:00:00+07:00`) : -Infinity;
+    const toTime = to ? Date.parse(`${to}T23:59:59.999+07:00`) : Infinity;
+    const currentTime = Date.now();
+    const activities = all('activities').filter(item => {
+      const start = Date.parse(item.startsAt);
+      return Date.parse(item.endsAt) <= currentTime && (type === 'all' || item.type === type) && start >= fromTime && start <= toTime;
+    });
+    const attendanceByPair = new Map(db.prepare('SELECT id,data FROM attendance').all().map(unpack).map(record => [`${record.activityId}:${record.userId}`, record]));
+    const keys = ['hadir', 'izin', 'sakit', 'alpa', 'pending', 'rejected', 'open'];
+    const members = activeUsers
+      .filter(member => (!division || member.division === division) && (!search || `${member.name} ${member.username}`.toLocaleLowerCase('id-ID').includes(search)))
+      .map(member => {
+        const counts = Object.fromEntries(keys.map(key => [key, 0]));
+        let assessedCount = 0;
+        const history = activities.filter(item => eligible(member, item)).map(item => {
+          const record = attendanceByPair.get(`${item.id}:${member.id}`);
+          const deadlinePassed = currentTime > Date.parse(item.endsAt) + 48 * 3600000;
+          let status = 'open';
+          let assessed = false;
+          if (!record) {
+            status = deadlinePassed ? 'alpa' : 'open';
+            assessed = deadlinePassed;
+          } else if (record.status === 'approved') {
+            status = record.kind;
+            assessed = true;
+          } else if (record.status === 'pending') status = 'pending';
+          else if (record.status === 'rejected') {
+            status = 'rejected';
+            assessed = deadlinePassed;
+          }
+          counts[status] += 1;
+          if (assessed) assessedCount += 1;
+          return { activityId: item.id, title: item.title, type: item.type, startsAt: item.startsAt, endsAt: item.endsAt, status, assessed };
+        });
+        const attendanceRate = assessedCount ? Math.round((counts.hadir / assessedCount) * 1000) / 10 : null;
+        return {
+          id: member.id,
+          name: member.name,
+          username: member.username,
+          role: member.bphTitle || (member.role === 'superadmin' ? 'Superadmin' : member.role === 'bph' ? 'Pengurus' : 'Anggota'),
+          division: member.division || '',
+          eligibleCount: history.length,
+          assessedCount,
+          attendanceRate,
+          counts,
+          history,
+        };
+      })
+      .sort((a, b) => (a.attendanceRate ?? 101) - (b.attendanceRate ?? 101) || a.name.localeCompare(b.name, 'id'));
+    const rated = members.filter(member => member.attendanceRate !== null);
+    const averageRate = rated.length ? Math.round((rated.reduce((total, member) => total + member.attendanceRate, 0) / rated.length) * 10) / 10 : null;
+    return {
+      generatedAt: now(),
+      filters: { type, division, search: text(query.search, 'Pencarian', 120), from, to },
+      divisions,
+      activityCount: activities.length,
+      summary: {
+        memberCount: members.length,
+        averageRate,
+        goodStanding: rated.filter(member => member.attendanceRate >= 80).length,
+        needsAttention: rated.filter(member => member.attendanceRate < 60).length,
+        unrated: members.length - rated.length,
+      },
+      members,
+    };
+  }
   const programId = value => {
     if (value === null || value === undefined || value === '') return null;
     const id = integer(value, 'Program');
@@ -442,6 +526,37 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       audit(req.user.id, 'password.reset', 'user', old.id);
     });
     res.json({ ok: true });
+  });
+
+  app.get('/api/attendance/summary', auth, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Rekap seluruh anggota hanya tersedia untuk BPH dan superadmin.');
+    res.json(attendanceSummary(req.query));
+  });
+  app.get('/api/export/attendance-summary', auth, async (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Export rekap seluruh anggota hanya tersedia untuk BPH dan superadmin.');
+    const report = attendanceSummary(req.query);
+    const rows = report.members.map((member, index) => ({
+      no: index + 1,
+      name: member.name,
+      username: member.username,
+      role: member.role,
+      division: member.division || '-',
+      eligible: member.eligibleCount,
+      assessed: member.assessedCount,
+      hadir: member.counts.hadir,
+      izin: member.counts.izin,
+      sakit: member.counts.sakit,
+      alpa: member.counts.alpa,
+      pending: member.counts.pending,
+      rejected: member.counts.rejected,
+      open: member.counts.open,
+      rate: member.attendanceRate === null ? '-' : `${member.attendanceRate}%`,
+    }));
+    await sendReport(res, 'xlsx', 'rekap-kehadiran-anggota', 'Rekap Kehadiran', [
+      ['No.', 'no', 8], ['Nama', 'name', 35], ['Username', 'username', 24], ['Peran', 'role', 24], ['Divisi', 'division', 24],
+      ['Kegiatan Wajib', 'eligible', 16], ['Sudah Dinilai', 'assessed', 16], ['Hadir', 'hadir', 12], ['Izin', 'izin', 12], ['Sakit', 'sakit', 12],
+      ['Alpa', 'alpa', 12], ['Menunggu Review', 'pending', 18], ['Ditolak', 'rejected', 12], ['Belum Absen (Deadline Terbuka)', 'open', 28], ['Persentase Kehadiran', 'rate', 22],
+    ], rows);
   });
 
   const exportFormat = req => choice(req.query.format || 'xlsx', ['xlsx', 'pdf'], 'Format');

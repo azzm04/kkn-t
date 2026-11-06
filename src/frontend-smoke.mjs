@@ -119,7 +119,7 @@ try {
     .getByLabel("Lokasi", { exact: true })
     .fill("Lingkungan pengujian lokal");
   const starts = new Date(Date.now() - 3600000),
-    ends = new Date(Date.now() + 3600000);
+    ends = new Date(Date.now() - 1800000);
   await page.getByLabel("Mulai (WIB)").fill(wib(starts));
   await page.getByLabel("Selesai (WIB)").fill(wib(ends));
   await page.getByLabel("Sasaran peserta").selectOption("members");
@@ -194,6 +194,23 @@ try {
   check(
     "photo attendance upload, private review photo, self-review override reason",
   );
+  await goto("/app/rekap-kehadiran");
+  await expect(page.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
+  await page.screenshot({ path: "/tmp/kknt-attendance-report-desktop.png", fullPage: false });
+  const attendanceMember = page.locator(".attendance-member").filter({
+    hasText: "Azzam Syaiful Islam",
+  });
+  await expect(attendanceMember.locator(".attendance-rate-block strong")).toHaveText("100%");
+  await expect(attendanceMember.locator("[role=progressbar]")).toHaveAttribute("aria-valuenow", "100");
+  await attendanceMember.locator("summary").click();
+  await expect(attendanceMember.locator(".attendance-history-row")).toContainText(
+    "Uji integrasi frontend",
+  );
+  const attendanceDownload = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Export Excel" }).click();
+  const attendanceFile = await attendanceDownload;
+  expect(attendanceFile.suggestedFilename()).toMatch(/rekap-kehadiran-anggota\.xlsx$/);
+  check("BPH attendance progress, member history and Excel export");
   await goto("/app/anggaran/baru");
   await page.getByLabel("Judul transaksi").fill("Transaksi uji UI sementara");
   await page.getByLabel("Nominal (Rp)").fill("125000");
@@ -329,6 +346,7 @@ try {
   for (const route of [
     "/app",
     "/app/absensi",
+    "/app/rekap-kehadiran",
     "/app/anggaran",
     "/app/anggaran/baru",
     "/app/pengguna",
@@ -339,6 +357,8 @@ try {
   ]) {
     await goto(route);
     await noOverflow();
+    if (route === "/app/rekap-kehadiran")
+      await page.screenshot({ path: "/tmp/kknt-attendance-report-mobile.png", fullPage: false });
   }
   await goto("/app");
   await page.getByRole("button", { name: "Buka navigasi" }).click();

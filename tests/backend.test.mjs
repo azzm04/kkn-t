@@ -171,6 +171,50 @@ test('isolated real SQLite backend integration', async t => {
     const logs = (await request('/api/audit', { cookie: admin.cookie })).body;
     assert.ok(logs.some(log => log.action === 'attendance.review.override' && log.details.reason === 'Verifikasi manual pengujian'));
   });
+  await t.test('BPH aggregate attendance summary, filters and real Excel export', async () => {
+    await request('/api/attendance/summary', { cookie: member.cookie, status: 403 });
+    await request('/api/export/attendance-summary', { cookie: member.cookie, status: 403 });
+    const completed = await postEvent(chair, {
+      title: 'Kegiatan selesai dengan status sakit',
+      startsAt: new Date(Date.now() - 2 * 3600000).toISOString(),
+      endsAt: new Date(Date.now() - 3600000).toISOString(),
+    });
+    const approvedSick = (await request(`/api/activities/${completed.id}/attendance`, {
+      cookie: member.cookie,
+      method: 'POST',
+      body: form({ kind: 'sakit', reason: 'Sakit untuk pengujian rekap' }),
+      status: 201,
+    })).body;
+    await request(`/api/attendance/${approvedSick.id}/review`, { cookie: chair.cookie, method: 'PATCH', body: { status: 'approved' } });
+    const stale = await postEvent(chair, {
+      title: 'Kegiatan lampau untuk rekap',
+      startsAt: new Date(Date.now() - 72 * 3600000).toISOString(),
+      endsAt: new Date(Date.now() - 60 * 3600000).toISOString(),
+    });
+    const report = (await request('/api/attendance/summary', { cookie: chair.cookie })).body;
+    assert.equal(report.summary.memberCount, 30);
+    const memberRow = report.members.find(row => row.id === member.user.id);
+    assert.ok(memberRow.counts.sakit >= 1);
+    assert.ok(memberRow.counts.alpa >= 1);
+    assert.ok(memberRow.history.some(item => item.activityId === stale.id && item.status === 'alpa'));
+    assert.ok(memberRow.attendanceRate >= 0 && memberRow.attendanceRate <= 100);
+    const filtered = (await request(`/api/attendance/summary?search=${encodeURIComponent(member.user.username)}&type=rapat&division=${encodeURIComponent(member.user.division)}`, { cookie: chair.cookie })).body;
+    assert.equal(filtered.members.length, 1);
+    assert.equal(filtered.members[0].id, member.user.id);
+    await request('/api/attendance/summary?from=2026-02-31', { cookie: chair.cookie, status: 400 });
+    await request('/api/attendance/summary?from=2026-11-02&to=2026-11-01', { cookie: chair.cookie, status: 400 });
+
+    const excel = await request(`/api/export/attendance-summary?search=${encodeURIComponent(member.user.username)}`, { cookie: chair.cookie, raw: true });
+    assert.match(excel.headers.get('content-type'), /spreadsheetml/);
+    const bytes = Buffer.from(await excel.arrayBuffer());
+    assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(bytes);
+    const sheet = workbook.worksheets[0];
+    assert.equal(sheet.getCell('B1').value, 'Nama');
+    assert.equal(sheet.getCell('B2').value, member.user.name);
+    assert.equal(sheet.rowCount, 2);
+  });
   await t.test('eligibility independent from management, start/deadline and late override', async () => {
     const targeted = await postEvent(chair, { targetType: 'members', targetIds: [member.user.id] });
     assert.ok((await request('/api/notifications', { cookie: member.cookie })).body.items.some(item => item.activityId === targeted.id));

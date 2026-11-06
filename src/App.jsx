@@ -21,6 +21,7 @@ import {
   ArrowUpRight,
   LayoutDashboard,
   ClipboardCheck,
+  ChartNoAxesColumnIncreasing,
   Wallet,
   Users,
   Settings,
@@ -48,6 +49,7 @@ import { Activities, ActivityDetail, ActivityEditor } from "./Activities";
 import { Dashboard, MyAttendance, Login } from "./Workspace";
 import { Finance, FinanceEditor } from "./Finance";
 import { NotificationCenter } from "./Notifications";
+import { AttendanceReport } from "./AttendanceReport";
 import {
   Users as UserList,
   UserEditor,
@@ -67,6 +69,7 @@ function RouteFocus() {
       "/login": "Masuk",
       "/app": "Ruang tim",
       "/app/absensi": "Kehadiran saya",
+      "/app/rekap-kehadiran": "Rekap kehadiran",
       "/app/anggaran": "Keuangan",
       "/app/pengguna": "Anggota & akses",
       "/app/pengaturan": "Pengaturan",
@@ -234,7 +237,7 @@ function PublicLayout() {
     </>
   );
 }
-function Protected({ admin = false }) {
+function Protected({ admin = false, bph = false }) {
   const { user, loading } = useAuth(),
     location = useLocation();
   if (loading) return <Loading />;
@@ -252,6 +255,15 @@ function Protected({ admin = false }) {
       <Empty
         title="Ruang khusus superadmin."
         text="Akun Anda tidak memiliki akses untuk mengelola anggota."
+      >
+        <ActionLink to="/app">Kembali ke ringkasan</ActionLink>
+      </Empty>
+    );
+  if (bph && !["superadmin", "bph"].includes(user.role))
+    return (
+      <Empty
+        title="Ruang khusus BPH."
+        text="Rekap seluruh anggota hanya tersedia untuk BPH dan superadmin."
       >
         <ActionLink to="/app">Kembali ke ringkasan</ActionLink>
       </Empty>
@@ -291,6 +303,12 @@ function SidebarContent() {
             {label}
           </NavLink>
         ))}
+        {["superadmin", "bph"].includes(user.role) && (
+          <NavLink to="/app/rekap-kehadiran">
+            <ChartNoAxesColumnIncreasing size={19} />
+            Rekap kehadiran
+          </NavLink>
+        )}
         {user.role === "superadmin" && (
           <>
             <div className="sidebar-label">ADMINISTRASI</div>
@@ -450,6 +468,9 @@ export default function App() {
               <Route path="app" element={<AppLayout />}>
                 <Route index element={<Dashboard />} />
                 <Route path="absensi" element={<MyAttendance />} />
+                <Route element={<Protected bph />}>
+                  <Route path="rekap-kehadiran" element={<AttendanceReport />} />
+                </Route>
                 <Route path="anggaran" element={<Finance />} />
                 <Route path="anggaran/baru" element={<FinanceEditor />} />
                 <Route path="anggaran/:id/edit" element={<FinanceEditor />} />
