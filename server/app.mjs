@@ -64,7 +64,9 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.set('Cache-Control', 'no-store');
     if (req.body === undefined) req.body = {};
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-      if (req.get('sec-fetch-site') === 'cross-site' || (req.get('origin') && !origins.has(req.get('origin')))) return res.status(403).json({ error: 'Origin permintaan tidak diizinkan.' });
+      const requestOrigin = req.get('origin');
+      const sameOrigin = requestOrigin === `${req.protocol}://${req.get('host')}`;
+      if (req.get('sec-fetch-site') === 'cross-site' || (requestOrigin && !sameOrigin && !origins.has(requestOrigin))) return res.status(403).json({ error: 'Origin permintaan tidak diizinkan.' });
     }
     const token = req.cookies.kknt_session;
     if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) {

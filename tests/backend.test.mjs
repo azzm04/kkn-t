@@ -78,6 +78,7 @@ test('isolated real SQLite backend integration', async t => {
     assert.ok(listed.every(u => !('password' in u) && !('hash' in u)));
   });
   await t.test('origin validation, unauthenticated denial and participant selection ACL', async () => {
+    await request('/api/auth/logout', { method: 'POST', requestOrigin: base });
     await request('/api/auth/logout', { cookie: admin.cookie, method: 'POST', requestOrigin: 'https://evil.example', status: 403 });
     await request('/api/activities', { method: 'POST', body: eventBody(), status: 401 });
     await request('/api/participants', { status: 401 });
