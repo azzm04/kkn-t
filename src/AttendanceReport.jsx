@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useDeferredValue, useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, CheckCircle2, Download, Search, TrendingUp, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button, Empty, PageHead, Resource, dateTime, useResource } from "./lib";
@@ -39,19 +39,24 @@ function rateTone(rate) {
 }
 
 export function AttendanceReport() {
-  const [draft, setDraft] = useState(emptyFilters);
   const [filters, setFilters] = useState(emptyFilters);
-  const query = useMemo(() => queryString(filters), [filters]);
+  const deferredSearch = useDeferredValue(filters.search);
+  const queryFilters = useMemo(
+    () => ({ ...filters, search: deferredSearch }),
+    [filters, deferredSearch],
+  );
+  const query = useMemo(() => queryString(queryFilters), [queryFilters]);
   const resource = useResource(`/attendance/summary${query ? `?${query}` : ""}`);
-  const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
-
-  function submit(event) {
-    event.preventDefault();
-    setFilters(draft);
-  }
+  const set = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
+  const hasActiveFilters = Boolean(
+    filters.search ||
+      filters.division ||
+      filters.type !== "all" ||
+      filters.from ||
+      filters.to,
+  );
 
   function reset() {
-    setDraft(emptyFilters);
     setFilters(emptyFilters);
   }
 
@@ -93,14 +98,14 @@ export function AttendanceReport() {
               </div>
             </div>
 
-            <form className="panel attendance-filters" onSubmit={submit}>
+            <div className="panel attendance-filters" aria-label="Filter rekap kehadiran">
               <label className="attendance-search">
                 <span>Cari anggota</span>
                 <span className="attendance-search-control">
                   <Search size={17} aria-hidden="true" />
                   <input
                     type="search"
-                    value={draft.search}
+                    value={filters.search}
                     onChange={(event) => set("search", event.target.value)}
                     placeholder="Nama atau username"
                   />
@@ -108,14 +113,14 @@ export function AttendanceReport() {
               </label>
               <label>
                 <span>Divisi</span>
-                <select value={draft.division} onChange={(event) => set("division", event.target.value)}>
+                <select value={filters.division} onChange={(event) => set("division", event.target.value)}>
                   <option value="">Semua divisi</option>
                   {resource.data.divisions.map((division) => <option key={division}>{division}</option>)}
                 </select>
               </label>
               <label>
                 <span>Jenis kegiatan</span>
-                <select value={draft.type} onChange={(event) => set("type", event.target.value)}>
+                <select value={filters.type} onChange={(event) => set("type", event.target.value)}>
                   <option value="all">Semua jenis</option>
                   <option value="rapat">Rapat</option>
                   <option value="proker">Program kerja</option>
@@ -123,17 +128,18 @@ export function AttendanceReport() {
               </label>
               <label>
                 <span>Dari tanggal</span>
-                <input type="date" value={draft.from} onChange={(event) => set("from", event.target.value)} />
+                <input type="date" value={filters.from} onChange={(event) => set("from", event.target.value)} />
               </label>
               <label>
                 <span>Sampai tanggal</span>
-                <input type="date" value={draft.to} min={draft.from || undefined} onChange={(event) => set("to", event.target.value)} />
+                <input type="date" value={filters.to} min={filters.from || undefined} onChange={(event) => set("to", event.target.value)} />
               </label>
-              <div className="attendance-filter-actions">
-                <Button type="submit">Terapkan</Button>
-                <Button type="button" variant="secondary" onClick={reset}>Reset</Button>
-              </div>
-            </form>
+              {hasActiveFilters && (
+                <div className="attendance-filter-actions">
+                  <Button type="button" variant="secondary" onClick={reset}>Reset</Button>
+                </div>
+              )}
+            </div>
 
             <div className="attendance-report-note">
               <CalendarDays size={17} aria-hidden="true" />

@@ -196,6 +196,14 @@ try {
   );
   await goto("/app/rekap-kehadiran");
   await expect(page.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Terapkan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
+  await page.getByPlaceholder("Nama atau username").fill("azzam.syaiful");
+  await expect(page.locator(".attendance-member")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Reset" })).toBeVisible();
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect(page.locator(".attendance-member")).toHaveCount(30);
+  await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
   await page.screenshot({ path: "/tmp/kknt-attendance-report-desktop.png", fullPage: false });
   const attendanceMember = page.locator(".attendance-member").filter({
     hasText: "Azzam Syaiful Islam",
