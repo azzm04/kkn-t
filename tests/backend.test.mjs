@@ -63,6 +63,7 @@ test('isolated real SQLite backend integration', async t => {
     await request('/api/finance', { status: 401 });
     await request('/api/export/finance', { status: 401 });
     await request('/api/users', { status: 401 });
+    await request('/api/notifications', { status: 401 });
     admin = await login('azzam.syaiful', false);
     assert.equal(admin.user.role, 'superadmin'); assert.equal(admin.user.mustChangePassword, true);
     const blocked = await request('/api/activities', { cookie: admin.cookie, method: 'POST', body: eventBody(), status: 403 });
@@ -101,6 +102,26 @@ test('isolated real SQLite backend integration', async t => {
     const edited = await request(`/api/activities/${event.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: { notes: 'Notulensi pengujian' } });
     assert.equal(edited.body.creatorId, chair.user.id);
     assert.equal(edited.body.notes, 'Notulensi pengujian');
+  });
+  await t.test('activity notifications are private, persistent and readable', async () => {
+    const memberFeed = (await request('/api/notifications', { cookie: member.cookie })).body;
+    const memberNotice = memberFeed.items.find(item => item.activityId === event.id);
+    assert.ok(memberNotice);
+    assert.equal(memberNotice.type, 'activity.created');
+    assert.equal(memberNotice.message, event.title);
+    assert.equal(memberNotice.readAt, null);
+    assert.ok(memberFeed.unreadCount >= 1);
+
+    const otherFeed = (await request('/api/notifications', { cookie: other.cookie })).body;
+    assert.ok(otherFeed.items.some(item => item.activityId === event.id));
+    await request(`/api/notifications/${memberNotice.id}/read`, { cookie: other.cookie, method: 'POST', status: 404 });
+    await request(`/api/notifications/${memberNotice.id}/read`, { cookie: member.cookie, method: 'POST' });
+    const readFeed = (await request('/api/notifications', { cookie: member.cookie })).body;
+    assert.ok(readFeed.items.find(item => item.id === memberNotice.id).readAt);
+
+    const readAll = (await request('/api/notifications/read-all', { cookie: member.cookie, method: 'POST' })).body;
+    assert.equal(readAll.ok, true);
+    assert.equal((await request('/api/notifications', { cookie: member.cookie })).body.unreadCount, 0);
   });
   await t.test('photo signature/size, absence reason validation and duplicate protection', async () => {
     const url = `/api/activities/${event.id}/attendance`;
@@ -152,6 +173,8 @@ test('isolated real SQLite backend integration', async t => {
   });
   await t.test('eligibility independent from management, start/deadline and late override', async () => {
     const targeted = await postEvent(chair, { targetType: 'members', targetIds: [member.user.id] });
+    assert.ok((await request('/api/notifications', { cookie: member.cookie })).body.items.some(item => item.activityId === targeted.id));
+    assert.ok(!(await request('/api/notifications', { cookie: other.cookie })).body.items.some(item => item.activityId === targeted.id));
     const url = `/api/activities/${targeted.id}/attendance`;
     await request(url, { cookie: chair.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 403 });
     await request(url, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji', overrideUserId: other.user.id, overrideReason: 'Uji' }), status: 403 });
@@ -302,6 +325,7 @@ test('isolated real SQLite backend integration', async t => {
     // Creator deletes own activity with no attendance.
     await request(`/api/activities/${chairEvent.id}`, { cookie: freshChair.cookie, method: 'DELETE' });
     await request(`/api/activities/${chairEvent.id}`, { status: 404 });
+    assert.ok(!(await request('/api/notifications', { cookie: freshMember.cookie })).body.items.some(item => item.activityId === chairEvent.id));
     // Coordinator can delete own program activity; once it has attendance only superadmin may.
     const owned = await postEvent(freshCoordinator, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
     const attendance = (await request(`/api/activities/${owned.id}/attendance`, { cookie: freshMember.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png]]), status: 201 })).body;

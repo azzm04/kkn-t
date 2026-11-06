@@ -143,6 +143,27 @@ try {
   check(
     "activity create with named manual target; WIB correct in New York browser timezone",
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goto("/app");
+  const notificationButton = page.getByRole("button", {
+    name: /^Notifikasi/,
+  });
+  await expect(notificationButton.locator(".notification-badge")).toHaveText("1");
+  await notificationButton.click();
+  const notificationPanel = page.getByRole("dialog", { name: "Notifikasi" });
+  await expect(notificationPanel).toContainText(
+    "Uji integrasi frontend — hanya database sementara",
+  );
+  await noOverflow();
+  await page.waitForTimeout(220);
+  await page.screenshot({ path: "/tmp/kknt-notification-mobile.png" });
+  await notificationPanel
+    .locator(".notification-item")
+    .filter({ hasText: "Uji integrasi frontend" })
+    .click();
+  await page.waitForURL(origin + activityPath);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  check("notification badge, popover and activity deep-link");
   await page.getByRole("link", { name: "Sunting", exact: true }).click();
   await page
     .getByLabel("Catatan / notulensi")

@@ -47,6 +47,7 @@ import { Landing, Programs, Organization } from "./Public";
 import { Activities, ActivityDetail, ActivityEditor } from "./Activities";
 import { Dashboard, MyAttendance, Login } from "./Workspace";
 import { Finance, FinanceEditor } from "./Finance";
+import { NotificationCenter } from "./Notifications";
 import {
   Users as UserList,
   UserEditor,
@@ -336,7 +337,6 @@ function SidebarContent() {
   );
 }
 function AppLayout() {
-  const { user } = useAuth();
   return (
     <div className="app-shell">
       <a className="skip-link" href="#workspace-main">
@@ -356,11 +356,7 @@ function AppLayout() {
               Ruang anggota <span>/</span> KKNT Pak Bima
             </span>
           </div>
-          <Link className="topbar-profile" to="/app/pengaturan">
-            <span className="session-dot" />
-            <span>Akun pribadi</span>
-            <span className="avatar">{initial(user.name)}</span>
-          </Link>
+          <NotificationCenter />
         </header>
         <main className="workspace-content" id="workspace-main">
           <Outlet />

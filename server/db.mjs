@@ -27,12 +27,15 @@ export function openStore(dataDir, rosterPath) {
     CREATE TABLE IF NOT EXISTS activities(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS attendance(id INTEGER PRIMARY KEY, activityId INTEGER NOT NULL REFERENCES activities(id), userId INTEGER NOT NULL REFERENCES users(id), data TEXT NOT NULL, UNIQUE(activityId,userId));
     CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), activityId INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE, data TEXT NOT NULL, readAt TEXT);
     CREATE TABLE IF NOT EXISTS documentation(id INTEGER PRIMARY KEY, activityId INTEGER NOT NULL REFERENCES activities(id), fileId INTEGER NOT NULL REFERENCES files(id), data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, entityId INTEGER NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, actorId INTEGER REFERENCES users(id), action TEXT NOT NULL, entityType TEXT NOT NULL, entityId INTEGER, details TEXT NOT NULL, createdAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS attendance_user ON attendance(userId);
+    CREATE INDEX IF NOT EXISTS notifications_user_created ON notifications(userId,id DESC);
+    CREATE INDEX IF NOT EXISTS notifications_unread ON notifications(userId,readAt);
     CREATE INDEX IF NOT EXISTS documentation_activity ON documentation(activityId);
     CREATE INDEX IF NOT EXISTS files_entity ON files(kind,entityId);
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);`);

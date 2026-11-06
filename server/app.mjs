@@ -80,6 +80,8 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   const admin = (req, res, next) => req.user?.role === 'superadmin' ? next() : res.status(403).json({ error: 'Hanya superadmin yang diizinkan.' });
   const changedPassword = (req, res, next) => req.user?.mustChangePassword ? res.status(403).json({ error: 'Ganti kata sandi sementara melalui Pengaturan terlebih dahulu.', code: 'PASSWORD_CHANGE_REQUIRED' }) : next();
   const activity = id => get('activities', integer(id)) || fail(404, 'Kegiatan tidak ditemukan.');
+  const notificationView = row => ({ ...JSON.parse(row.data), id: Number(row.id), activityId: Number(row.activityId), readAt: row.readAt || null });
+  const notificationRows = userId => db.prepare('SELECT id,activityId,data,readAt FROM notifications WHERE userId=? ORDER BY id DESC LIMIT 30').all(userId).map(notificationView);
   const attendanceView = row => ({ ...row, userName: user(row.userId)?.name || row.userName, reviewerName: row.reviewerId ? user(row.reviewerId)?.name || row.reviewerName : null });
   const documentationRows = activityId => db.prepare('SELECT id,data,fileId FROM documentation WHERE activityId=? ORDER BY id DESC').all(activityId).map(r => { const d = JSON.parse(r.data); return { id: Number(r.id), fileId: Number(r.fileId), uploaderId: d.uploaderId, uploaderName: user(d.uploaderId)?.name || d.uploaderName, caption: d.caption || '', createdAt: d.createdAt }; });
   const activityView = (a, current, detail = false) => {
@@ -126,6 +128,22 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.cookie('kknt_session', token, { ...cookieOptions, maxAge: 7 * 24 * 3600000 }).json(current);
   });
   app.get('/api/auth/me', auth, (req, res) => res.json(req.user));
+  app.get('/api/notifications', auth, (req, res) => {
+    const items = notificationRows(req.user.id);
+    const unreadCount = Number(db.prepare('SELECT COUNT(*) AS count FROM notifications WHERE userId=? AND readAt IS NULL').get(req.user.id).count);
+    res.json({ items, unreadCount });
+  });
+  app.post('/api/notifications/:id/read', auth, changedPassword, (req, res) => {
+    const id = integer(req.params.id, 'Notifikasi');
+    const result = db.prepare('UPDATE notifications SET readAt=COALESCE(readAt,?) WHERE id=? AND userId=?').run(now(), id, req.user.id);
+    if (!result.changes) fail(404, 'Notifikasi tidak ditemukan.');
+    res.json({ ok: true });
+  });
+  app.post('/api/notifications/read-all', auth, changedPassword, (req, res) => {
+    const readAt = now();
+    const result = db.prepare('UPDATE notifications SET readAt=? WHERE userId=? AND readAt IS NULL').run(readAt, req.user.id);
+    res.json({ ok: true, updated: Number(result.changes) });
+  });
   app.post('/api/auth/logout', (req, res) => {
     if (req.sessionToken) db.prepare('DELETE FROM sessions WHERE token=?').run(req.sessionToken);
     res.clearCookie('kknt_session', cookieOptions).json({ ok: true });
@@ -183,7 +201,11 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const data = editableActivity(req.body);
     if (!manageActivity(req.user, data)) fail(403, 'Hanya BPH atau koordinator program terkait dapat membuat kegiatan.');
     const result = atomic(() => {
-      const saved = insert('activities', { ...data, creatorId: req.user.id, creatorName: req.user.name, createdAt: now(), updatedAt: now() });
+      const createdAt = now();
+      const saved = insert('activities', { ...data, creatorId: req.user.id, creatorName: req.user.name, createdAt, updatedAt: createdAt });
+      const notify = db.prepare('INSERT INTO notifications(userId,activityId,data,readAt) VALUES (?,?,?,NULL)');
+      const payload = JSON.stringify({ type: 'activity.created', title: 'Kegiatan baru', message: saved.title, creatorName: req.user.name, createdAt });
+      for (const recipient of users().filter(candidate => candidate.active && eligible(candidate, saved))) notify.run(recipient.id, saved.id, payload);
       audit(req.user.id, 'activity.create', 'activity', saved.id);
       return saved;
     });
