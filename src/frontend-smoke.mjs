@@ -111,12 +111,10 @@ try {
     fullPage: true,
   });
   await goto("/kegiatan/baru");
+  await expect(page.getByLabel("Deskripsi", { exact: true })).toHaveCount(0);
   await page
     .getByLabel("Nama kegiatan")
     .fill("Uji integrasi frontend — hanya database sementara");
-  await page
-    .getByLabel("Deskripsi", { exact: true })
-    .fill("Test UI dengan API asli, tidak disimpan ke data produksi.");
   await page
     .getByLabel("Lokasi", { exact: true })
     .fill("Lingkungan pengujian lokal");

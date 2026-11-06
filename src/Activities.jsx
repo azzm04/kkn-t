@@ -111,7 +111,6 @@ export function Activities() {
 }
 const blankActivity = {
   title: "",
-  description: "",
   type: "rapat",
   programId: "",
   location: "",
@@ -210,14 +209,6 @@ function ActivityForm({ activity, programs, people, divisions, peopleError }) {
         value={form.title}
         onChange={(e) => set("title", e.target.value)}
       />
-      <Field label="Deskripsi">
-        <textarea
-          rows={4}
-          value={form.description}
-          onChange={(e) => set("description", e.target.value)}
-          required
-        />
-      </Field>
       <div className="form-grid">
         <Field label="Jenis kegiatan">
           <select
