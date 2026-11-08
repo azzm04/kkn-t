@@ -565,6 +565,11 @@ test('isolated real SQLite backend integration', async t => {
     await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 403 });
     await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: pdd.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
     await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
+    // Upload 13 foto sekaligus (lebih dari limit lama 10) harus tetap lolos —
+    // regresi untuk bug "Jumlah berkas atau field unggahan tidak valid".
+    const manyEvent = await postEvent(chair);
+    const many = (await request(`/api/activities/${manyEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, Array.from({ length: 13 }, (_, i) => ['photos', png, `foto-${i}.png`])), status: 201 })).body;
+    assert.equal(many.added, 13);
     // Signature validation and permission flags follow the same scope.
     await request(`/api/activities/${docEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({}, [['photos', Buffer.from('not-an-image')]]), status: 400 });
     assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: programMember.cookie })).body.canDocument, true);
