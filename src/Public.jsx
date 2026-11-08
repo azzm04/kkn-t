@@ -165,7 +165,7 @@ export function ActivityCards({ activities }) {
   return (
     <div className="activity-list">
       {activities.map((a) => (
-        <Link className="activity-card" key={a.id} to={`/kegiatan/${a.id}`}>
+        <Link className="activity-card" key={a.id} to={`/app/kegiatan/${a.id}`}>
           <span className="date-tile">
             <CalendarDays size={24} strokeWidth={1.4} />
             <small>{shortDate(a.startsAt)}</small>
@@ -206,7 +206,7 @@ export function Landing() {
             Tumbuh <span>bersama.</span>
           </h1>
           <p>
-            Ruang kolaborasi KKNT Pak Bima. Menyatukan ide, merawat kebersamaan,
+            Ruang kolaborasi Suling Karya. Menyatukan ide, merawat kebersamaan,
             dan bergerak untuk pengabdian yang berarti.
           </p>
           <div className="hero-buttons">
@@ -306,35 +306,13 @@ export function Landing() {
           <div>
             <p>
               Setiap peran punya arti. Kenali orang-orang di balik ide,
-              persiapan, dan perjalanan KKNT Pak Bima.
+              persiapan, dan perjalanan Suling Karya.
             </p>
             <ActionLink to="/struktur" variant="light">
               Temui tim kami
             </ActionLink>
           </div>
         </div>
-      </section>
-      <section className="section wrap">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">02 / CATATAN PERJALANAN</span>
-            <h2>Agenda & kegiatan.</h2>
-          </div>
-          <Link className="text-link" to="/kegiatan">
-            Lihat kegiatan <ArrowUpRight size={18} />
-          </Link>
-        </div>
-        <Resource resource={r}>
-          {r.data?.activities?.length ? (
-            <ActivityCards activities={r.data.activities.slice(0, 3)} />
-          ) : (
-            <Empty
-              icon={CalendarDays}
-              title="Cerita kita akan segera dimulai."
-              text="Belum ada agenda yang dipublikasikan. Rapat, pelaksanaan program, dan catatan kegiatan akan terkumpul di ruang ini."
-            />
-          )}
-        </Resource>
       </section>
       <section className="join-band wrap">
         <div>
@@ -350,10 +328,10 @@ export function Landing() {
     </>
   );
 }
-export function Programs() {
+export function Programs({ embedded = false } = {}) {
   const r = useResource("/programs");
-  return (
-    <div className="wrap page-public">
+  const body = (
+    <>
       <PageHead
         eyebrow="RAGAM IDE, SATU TUJUAN"
         title="Program kerja."
@@ -368,8 +346,9 @@ export function Programs() {
           ))}
         </div>
       </Resource>
-    </div>
+    </>
   );
+  return embedded ? body : <div className="wrap page-public">{body}</div>;
 }
 export function Organization() {
   const r = useResource("/public/overview"),
@@ -380,7 +359,7 @@ export function Organization() {
       <PageHead
         eyebrow="ORANG-ORANG DI BALIK PERJALANAN"
         title="Bertemu tim kita."
-        description="Beragam keahlian, semangat yang sama. Inilah keluarga KKNT Pak Bima."
+        description="Beragam keahlian, semangat yang sama. Inilah keluarga Suling Karya."
       />
       <label className="search-field">
         <Users size={18} />

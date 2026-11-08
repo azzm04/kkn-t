@@ -10,6 +10,13 @@ import {
   Paperclip,
   Search,
   FileText,
+  Trash2,
+  RotateCcw,
+  LoaderCircle,
+  CalendarDays,
+  ClipboardCheck,
+  KeyRound,
+  UserCog,
 } from "lucide-react";
 import {
   api,
@@ -30,6 +37,7 @@ import {
   shortDate,
   dateTime,
   Button,
+  PhotoViewer,
 } from "./lib";
 
 export function Finance() {
@@ -147,16 +155,30 @@ export function Finance() {
                       </p>
                       {t.notes && <p className="prose">{t.notes}</p>}
                       <div className="receipt-list">
-                        {t.files?.map((f) => (
-                          <a
-                            key={f.id}
-                            href={`/api/files/${f.id}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <Paperclip size={14} /> {f.name}
-                          </a>
-                        ))}
+                        {t.files?.map((f, index) =>
+                          f.mime === "application/pdf" ? (
+                            <a
+                              key={f.id}
+                              href={`/api/files/${f.id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Buka PDF bukti ${index + 1}: ${t.title}`}
+                            >
+                              <FileText size={14} /> Buka PDF
+                            </a>
+                          ) : (
+                            <PhotoViewer
+                              key={f.id}
+                              src={`/api/files/${f.id}`}
+                              title={t.title}
+                              eyebrow="BUKTI TRANSAKSI"
+                              alt={`Bukti transaksi ${t.title}`}
+                              ariaLabel={`Lihat Foto bukti ${index + 1}: ${t.title}`}
+                              className="receipt-thumb"
+                              thumbnail
+                            />
+                          ),
+                        )}
                       </div>
                       <small className="muted">
                         Oleh {t.createdByName} · Diperbarui{" "}
@@ -170,12 +192,15 @@ export function Finance() {
                         {t.type === "income" ? "+" : "−"} {money(t.amount)}
                       </strong>
                       {r.data.canManage && (
-                        <Link
-                          className="button secondary compact"
-                          to={`/app/anggaran/${t.id}/edit`}
-                        >
-                          <Pencil size={15} /> Sunting
-                        </Link>
+                        <div className="transaction-actions">
+                          <Link
+                            className="button secondary compact"
+                            to={`/app/anggaran/${t.id}/edit`}
+                          >
+                            <Pencil size={15} /> Sunting
+                          </Link>
+                          <DeleteTransaction transaction={t} reload={r.reload} />
+                        </div>
                       )}
                     </div>
                   </article>
@@ -196,10 +221,163 @@ export function Finance() {
                 }
               />
             )}
+            {r.data.canManage && (
+              <FinanceTrash
+                transactions={r.data.deletedTransactions || []}
+                reload={r.reload}
+              />
+            )}
             <FinanceAudit />
           </>
         )}
       </Resource>
+    </>
+  );
+}
+function DeleteTransaction({ transaction: t, reload }) {
+  const [open, setOpen] = useState(false);
+  const s = useSubmit();
+  async function remove() {
+    const ok = await s.run(
+      () => api(`/finance/${t.id}`, { method: "DELETE" }),
+      "Transaksi dipindahkan ke sampah.",
+    );
+    if (ok) {
+      setOpen(false);
+      reload();
+    }
+  }
+  return (
+    <>
+      <Button variant="danger compact" onClick={() => setOpen(true)}>
+        <Trash2 size={15} /> Hapus
+      </Button>
+      {open && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi hapus transaksi"
+          onClick={(e) => e.target === e.currentTarget && setOpen(false)}
+        >
+          <div className="modal">
+            <h2>Pindahkan transaksi ke sampah?</h2>
+            <p className="prose">
+              <strong>{t.title}</strong> tidak lagi dihitung dalam saldo dan
+              laporan, tetapi masih dapat dipulihkan.
+            </p>
+            <ErrorNotice message={s.error} />
+            <div className="modal-actions">
+              <Button variant="ghost" onClick={() => setOpen(false)}>
+                Batal
+              </Button>
+              <Button variant="danger" disabled={s.busy} onClick={remove}>
+                {s.busy ? (
+                  <><LoaderCircle size={18} className="spin" /> Menghapus…</>
+                ) : (
+                  "Ya, pindahkan"
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+function FinanceTrash({ transactions, reload }) {
+  const s = useSubmit();
+  const [permanent, setPermanent] = useState(null);
+  async function restore(t) {
+    const ok = await s.run(
+      () => api(`/finance/${t.id}/restore`, { method: "POST" }),
+      "Transaksi berhasil dipulihkan.",
+    );
+    if (ok) reload();
+  }
+  async function removePermanent() {
+    const ok = await s.run(
+      () => api(`/finance/${permanent.id}/permanent`, { method: "DELETE" }),
+      "Transaksi dihapus permanen.",
+    );
+    if (ok) {
+      setPermanent(null);
+      reload();
+    }
+  }
+  return (
+    <>
+      <details className="panel audit-disclosure finance-trash">
+        <summary>
+          <Trash2 size={18} /> Sampah transaksi ({transactions.length})
+        </summary>
+        {transactions.length ? (
+          <div className="trash-list">
+            {transactions.map((t) => (
+              <div className="trash-row" key={t.id}>
+                <div>
+                  <strong>{t.title}</strong>
+                  <p className="muted">
+                    {t.type === "income" ? "Pemasukan" : "Pengeluaran"} · {money(t.amount)}
+                  </p>
+                  <small className="muted">
+                    Dihapus {dateTime(t.deletedAt)} oleh {t.deletedByName || "pengelola"}
+                  </small>
+                </div>
+                <div className="trash-actions">
+                  <Button
+                    variant="ghost compact"
+                    disabled={s.busy}
+                    onClick={() => restore(t)}
+                  >
+                    <RotateCcw size={15} /> Pulihkan
+                  </Button>
+                  <Button
+                    variant="danger compact"
+                    disabled={s.busy}
+                    onClick={() => setPermanent(t)}
+                  >
+                    <Trash2 size={15} /> Hapus permanen
+                  </Button>
+                </div>
+              </div>
+            ))}
+            <ErrorNotice message={s.error} />
+          </div>
+        ) : (
+          <Empty title="Sampah kosong." text="Transaksi yang dihapus akan tampil di sini." />
+        )}
+      </details>
+      {permanent && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi hapus permanen transaksi"
+          onClick={(e) => e.target === e.currentTarget && setPermanent(null)}
+        >
+          <div className="modal">
+            <h2>Hapus permanen?</h2>
+            <p className="prose">
+              Transaksi <strong>{permanent.title}</strong> beserta semua bukti
+              akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
+            </p>
+            <ErrorNotice message={s.error} />
+            <div className="modal-actions">
+              <Button variant="ghost" onClick={() => setPermanent(null)}>
+                Batal
+              </Button>
+              <Button variant="danger" disabled={s.busy} onClick={removePermanent}>
+                {s.busy ? (
+                  <><LoaderCircle size={18} className="spin" /> Menghapus…</>
+                ) : (
+                  "Ya, hapus permanen"
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -215,32 +393,193 @@ function FinanceAudit() {
     </details>
   );
 }
+const auditActions = {
+  "finance.create": { label: "Transaksi dibuat", verb: "mencatat transaksi baru", tone: "success", icon: Plus },
+  "finance.update": { label: "Transaksi diperbarui", verb: "memperbarui transaksi", tone: "info", icon: Pencil },
+  "finance.soft_delete": { label: "Dipindahkan ke sampah", verb: "memindahkan transaksi ke sampah", tone: "warning", icon: Trash2 },
+  "finance.restore": { label: "Transaksi dipulihkan", verb: "memulihkan transaksi", tone: "success", icon: RotateCcw },
+  "finance.hard_delete": { label: "Dihapus permanen", verb: "menghapus transaksi secara permanen", tone: "danger", icon: Trash2 },
+  "activity.create": { label: "Kegiatan dibuat", verb: "membuat kegiatan baru", tone: "success", icon: CalendarDays },
+  "activity.update": { label: "Kegiatan diperbarui", verb: "memperbarui kegiatan", tone: "info", icon: CalendarDays },
+  "activity.delete": { label: "Kegiatan dihapus", verb: "menghapus kegiatan", tone: "danger", icon: Trash2 },
+  "attendance.submit": { label: "Absensi dikirim", verb: "mengirim absensi", tone: "success", icon: ClipboardCheck },
+  "attendance.resubmit": { label: "Absensi dikirim ulang", verb: "mengirim ulang absensi", tone: "info", icon: ClipboardCheck },
+  "attendance.override": { label: "Absensi dibantu admin", verb: "mencatat absensi atas nama anggota", tone: "warning", icon: ClipboardCheck },
+  "attendance.review": { label: "Absensi ditinjau", verb: "meninjau absensi", tone: "info", icon: ClipboardCheck },
+  "attendance.review.override": { label: "Review admin", verb: "meninjau absensi dengan kewenangan admin", tone: "warning", icon: ClipboardCheck },
+  "documentation.add": { label: "Dokumentasi ditambahkan", verb: "menambahkan dokumentasi", tone: "success", icon: Paperclip },
+  "documentation.delete": { label: "Dokumentasi dihapus", verb: "menghapus dokumentasi", tone: "danger", icon: Trash2 },
+  "user.create": { label: "Akun dibuat", verb: "membuat akun anggota", tone: "success", icon: UserCog },
+  "user.update": { label: "Akun diperbarui", verb: "memperbarui data anggota", tone: "info", icon: UserCog },
+  "password.change": { label: "Kata sandi diubah", verb: "mengubah kata sandi akun", tone: "info", icon: KeyRound },
+  "password.reset": { label: "Kata sandi direset", verb: "mereset kata sandi anggota", tone: "warning", icon: KeyRound },
+};
+const auditFields = {
+  finance: ["title", "type", "amount", "category", "date", "programId", "notes", "files"],
+  activity: ["title", "type", "programId", "location", "startsAt", "endsAt", "targetType", "targetIds", "notes"],
+  user: ["name", "username", "role", "bphTitle", "division", "active", "programIds", "coordinatorProgramIds"],
+  attendance: ["kind", "status", "reason", "rejectionReason", "overrideReason"],
+};
+const auditFieldLabels = {
+  title: "Judul",
+  type: "Jenis",
+  amount: "Nominal",
+  category: "Kategori",
+  date: "Tanggal transaksi",
+  programId: "Program kerja",
+  notes: "Catatan",
+  files: "Bukti transaksi",
+  location: "Lokasi",
+  startsAt: "Mulai",
+  endsAt: "Selesai",
+  targetType: "Sasaran peserta",
+  targetIds: "Target terpilih",
+  name: "Nama",
+  username: "Username",
+  role: "Peran",
+  bphTitle: "Jabatan BPH",
+  division: "Divisi",
+  active: "Status akun",
+  programIds: "Keanggotaan program",
+  coordinatorProgramIds: "Koordinator program",
+  kind: "Kehadiran",
+  status: "Status",
+  reason: "Alasan",
+  rejectionReason: "Alasan penolakan",
+  overrideReason: "Alasan bantuan admin",
+  count: "Jumlah dokumentasi",
+};
+const auditTypeLabels = {
+  income: "Pemasukan",
+  expense: "Pengeluaran",
+  rapat: "Rapat",
+  proker: "Program kerja",
+  hadir: "Hadir",
+  izin: "Izin",
+  sakit: "Sakit",
+  pending: "Menunggu review",
+  approved: "Disetujui",
+  rejected: "Ditolak",
+  superadmin: "Superadmin",
+  bph: "BPH",
+  member: "Anggota",
+  all: "Seluruh anggota",
+  division: "Divisi tertentu",
+  program: "Anggota program tertentu",
+  members: "Anggota terpilih",
+};
+function auditSnapshots(audit) {
+  const details = audit.details && typeof audit.details === "object" ? audit.details : {};
+  return {
+    details,
+    before: details.before && typeof details.before === "object" ? details.before : null,
+    after: details.after && typeof details.after === "object" ? details.after : null,
+  };
+}
+function auditProgramName(id, programs) {
+  return programs.find((program) => Number(program.id) === Number(id))?.name || "Program tidak tersedia";
+}
+function auditValue(field, value, programs, snapshot = {}) {
+  if (value === null || value === undefined || value === "") return "Kosong";
+  if (field === "amount") return money(value);
+  if (field === "date") return shortDate(`${value}T00:00:00+07:00`);
+  if (["startsAt", "endsAt", "createdAt", "updatedAt", "deletedAt"].includes(field)) return dateTime(value);
+  if (field === "programId") return auditProgramName(value, programs);
+  if (["programIds", "coordinatorProgramIds"].includes(field)) {
+    return value.length ? value.map((id) => auditProgramName(id, programs)).join(", ") : "Tidak ada";
+  }
+  if (field === "files") return value.length ? value.map((file) => file.name).join(", ") : "Tidak ada bukti";
+  if (field === "active") return value ? "Aktif" : "Nonaktif";
+  if (field === "targetIds") {
+    if (!Array.isArray(value) || !value.length) return "Tidak ada";
+    if (snapshot.targetType === "program") return value.map((id) => auditProgramName(id, programs)).join(", ");
+    if (snapshot.targetType === "members") return `${value.length} anggota dipilih`;
+    return value.map((target) => {
+      if (target === "__bph__") return "BPH";
+      if (String(target).startsWith("__coordinator_program__:")) return `Koordinator · ${auditProgramName(String(target).split(":")[1], programs)}`;
+      return target;
+    }).join(", ");
+  }
+  if (field === "count") return `${value} foto`;
+  if (auditTypeLabels[value]) return auditTypeLabels[value];
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "Tidak ada";
+  if (typeof value === "boolean") return value ? "Ya" : "Tidak";
+  if (typeof value === "object") return "Detail tersimpan";
+  const text = String(value);
+  return text.length > 180 ? `${text.slice(0, 177)}…` : text;
+}
+function auditSubject(audit) {
+  const { details, before, after } = auditSnapshots(audit);
+  const snapshot = after || before || details.activity || details.previous || details;
+  if (audit.action === "documentation.add" && details.count) return `${details.count} foto dokumentasi`;
+  if (snapshot?.title) return snapshot.title;
+  if (snapshot?.name) return snapshot.name;
+  if (snapshot?.userName) return `Absensi ${snapshot.userName}`;
+  return { finance: "Catatan keuangan", activity: "Kegiatan", attendance: "Absensi anggota", user: "Akun anggota" }[audit.entityType] || "Perubahan sistem";
+}
+function AuditDetails({ audit, programs }) {
+  const { details, before, after } = auditSnapshots(audit);
+  const fields = auditFields[audit.entityType] || [];
+  if (audit.action?.endsWith(".update") && before && after) {
+    const changes = fields.filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]));
+    if (!changes.length) return null;
+    return (
+      <div className="audit-changes" aria-label="Rincian perubahan">
+        {changes.map((field) => (
+          <div className="audit-change" key={field}>
+            <span>{auditFieldLabels[field] || field}</span>
+            <div>
+              <del>{auditValue(field, before[field], programs, before)}</del>
+              <span aria-hidden="true">→</span>
+              <ins>{auditValue(field, after[field], programs, after)}</ins>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  const snapshot = after || before || details.activity || (audit.entityType === "user" ? details : null);
+  const factSource = snapshot || details;
+  const factFields = snapshot
+    ? fields.filter((field) => !["title", "name"].includes(field) && factSource[field] !== undefined && factSource[field] !== null && factSource[field] !== "")
+    : ["kind", "status", "reason", "rejectionReason", "overrideReason", "count"].filter((field) => factSource[field] !== undefined && factSource[field] !== null && factSource[field] !== "");
+  if (!factFields.length) return null;
+  return (
+    <dl className="audit-facts">
+      {factFields.map((field) => (
+        <div className="audit-fact" key={field}>
+          <dt>{auditFieldLabels[field] || field}</dt>
+          <dd>{auditValue(field, factSource[field], programs, factSource)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 export function AuditContent({ finance = false }) {
   const r = useResource(finance ? "/finance/audit" : "/audit");
+  const programs = useResource("/programs");
   return (
     <Resource resource={r}>
       {r.data?.length ? (
         <div className="audit-list">
-          {r.data.map((a, i) => (
-            <div className="audit-row" key={a.id || i}>
-              <div>
-                <strong>{a.action || a.event || "Perubahan"}</strong>
-                <p>
-                  {a.actorName || a.userName || "Sistem"}
-                  {a.entityType ? ` · ${a.entityType}` : ""}
-                  {a.entityId ? ` #${a.entityId}` : ""}
-                </p>
-                {a.details && (
-                  <pre>
-                    {typeof a.details === "object"
-                      ? JSON.stringify(a.details, null, 2)
-                      : a.details}
-                  </pre>
-                )}
-              </div>
-              <small>{dateTime(a.createdAt || a.timestamp)}</small>
-            </div>
-          ))}
+          {r.data.map((a) => {
+            const action = auditActions[a.action] || { label: "Perubahan tercatat", verb: "melakukan perubahan", tone: "neutral", icon: FileText };
+            const Icon = action.icon;
+            return (
+              <article className={`audit-row ${action.tone}`} key={a.id}>
+                <div className="audit-icon" aria-hidden="true"><Icon size={19} /></div>
+                <div className="audit-content">
+                  <div className="audit-heading">
+                    <span className="audit-action">{action.label}</span>
+                    <time dateTime={a.createdAt || a.timestamp}>{dateTime(a.createdAt || a.timestamp)}</time>
+                  </div>
+                  <h3>{auditSubject(a)}</h3>
+                  <p className="audit-byline"><strong>{a.actorName || a.userName || "Sistem"}</strong> {action.verb}.</p>
+                  <AuditDetails audit={a} programs={programs.data || []} />
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : (
         <Empty

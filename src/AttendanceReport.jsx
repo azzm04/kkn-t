@@ -1,7 +1,7 @@
 import React, { useDeferredValue, useMemo, useState } from "react";
 import { AlertTriangle, CalendarDays, CheckCircle2, Download, Search, TrendingUp, Users } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Button, Empty, PageHead, Resource, dateTime, useResource } from "./lib";
+import { Button, Empty, PageHead, Resource, dateTime, useAuth, useResource } from "./lib";
 
 const emptyFilters = { search: "", division: "", type: "all", from: "", to: "" };
 const statusNames = {
@@ -39,6 +39,8 @@ function rateTone(rate) {
 }
 
 export function AttendanceReport() {
+  const { user } = useAuth();
+  const coordinatorView = !["superadmin", "bph"].includes(user.role);
   const [filters, setFilters] = useState(emptyFilters);
   const deferredSearch = useDeferredValue(filters.search);
   const queryFilters = useMemo(
@@ -63,9 +65,11 @@ export function AttendanceReport() {
   return (
     <>
       <PageHead
-        eyebrow="MONITORING BPH"
+        eyebrow={coordinatorView ? "MONITORING PROGRAM KERJA" : "MONITORING BPH"}
         title="Rekap kehadiran."
-        description="Pantau konsistensi kehadiran seluruh anggota dari kegiatan yang memang wajib mereka ikuti."
+        description={coordinatorView
+          ? "Pantau konsistensi kehadiran anggota dari program kerja yang Anda koordinasikan."
+          : "Pantau konsistensi kehadiran seluruh anggota dari kegiatan yang memang wajib mereka ikuti."}
       >
         <a
           className="button"
@@ -144,6 +148,11 @@ export function AttendanceReport() {
             <div className="attendance-report-note">
               <CalendarDays size={17} aria-hidden="true" />
               <span>
+                {resource.data.scope.restricted && (
+                  <>
+                    Cakupan anggota: <strong>{resource.data.scope.programs.map((program) => program.name).join(", ")}</strong>.{" "}
+                  </>
+                )}
                 {resource.data.activityCount} kegiatan selesai masuk cakupan. Persentase hanya memakai status final; menunggu review dan deadline terbuka tidak menurunkan nilai.
               </span>
             </div>
@@ -181,7 +190,7 @@ export function AttendanceReport() {
                           <span>{member.eligibleCount} kegiatan wajib · {member.assessedCount} sudah dinilai</span>
                         </div>
                         {member.history.length ? member.history.map((item) => (
-                          <Link className="attendance-history-row" to={`/kegiatan/${item.activityId}`} key={item.activityId}>
+                          <Link className="attendance-history-row" to={`/app/kegiatan/${item.activityId}`} key={item.activityId}>
                             <span>
                               <strong>{item.title}</strong>
                               <small>{item.type === "rapat" ? "Rapat" : "Program kerja"} · {dateTime(item.startsAt)}</small>

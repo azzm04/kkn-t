@@ -63,7 +63,7 @@ export function NotificationCenter() {
         load();
       }
     }
-    navigate(`/kegiatan/${item.activityId}`);
+    navigate(`/app/kegiatan/${item.activityId}`);
   }
 
   async function readAll() {

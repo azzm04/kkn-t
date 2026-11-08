@@ -45,18 +45,14 @@ export function Dashboard() {
         title={`Halo, ${user.name.split(" ")[0]}.`}
         description="Setiap langkah berarti. Mari lanjutkan perjalanan bersama hari ini."
       >
-        <ActionLink variant="secondary" to="/kegiatan">
+        <ActionLink variant="secondary" to="/app/kegiatan">
           Jelajahi kegiatan
         </ActionLink>
       </PageHead>
       <section className="dashboard-banner">
         <div>
           <span className="eyebrow">SATU TIM. SATU SEMANGAT.</span>
-          <h2>
-            Hal baik tumbuh
-            <br />
-            dari keterlibatan.
-          </h2>
+          <h2>Hal baik tumbuh dari keterlibatan.</h2>
           <p>
             Catat kehadiran, ikuti perkembangan program,
             <br className="desktop-only" /> dan tetap terhubung dengan tim.
@@ -67,8 +63,8 @@ export function Dashboard() {
         </div>
         <Sprout
           className="banner-sprout"
-          size={170}
-          strokeWidth={0.8}
+          size={190}
+          strokeWidth={1}
           aria-hidden="true"
         />
       </section>
@@ -115,7 +111,7 @@ export function Dashboard() {
           <h2>Agenda bersama</h2>
         </div>
         {canCreate(user) && (
-          <ActionLink to="/kegiatan/baru" variant="secondary">
+          <ActionLink to="/app/kegiatan/baru" variant="secondary">
             <Plus size={17} /> Buat kegiatan
           </ActionLink>
         )}
@@ -132,7 +128,7 @@ export function Dashboard() {
         )}
       </Resource>
       <div className="quick-links">
-        <Link to="/proker">
+        <Link to="/app/proker">
           <Sprout size={24} />
           <div>
             <h3>Program kerja</h3>
@@ -176,7 +172,7 @@ export function MyAttendance() {
             <option value="rejected">Ditolak</option>
           </select>
         </label>
-        <ActionLink variant="secondary" to="/kegiatan">
+        <ActionLink variant="secondary" to="/app/kegiatan">
           Cari kegiatan
         </ActionLink>
       </div>
@@ -191,7 +187,7 @@ export function MyAttendance() {
                     <Status value={a.status} />
                   </div>
                   <h3>
-                    <Link to={`/kegiatan/${a.activityId}`}>
+                    <Link to={`/app/kegiatan/${a.activityId}`}>
                       {a.activityTitle || `Kegiatan #${a.activityId}`}
                     </Link>
                   </h3>
@@ -203,7 +199,7 @@ export function MyAttendance() {
                 </div>
                 <ActionLink
                   variant="secondary compact"
-                  to={`/kegiatan/${a.activityId}`}
+                  to={`/app/kegiatan/${a.activityId}`}
                 >
                   Detail
                 </ActionLink>
@@ -220,7 +216,7 @@ export function MyAttendance() {
             }
             text="Pilih kegiatan yang Anda ikuti untuk mengirim foto kehadiran atau alasan ketidakhadiran."
           >
-            <ActionLink to="/kegiatan" variant="secondary">
+            <ActionLink to="/app/kegiatan" variant="secondary">
               Lihat kegiatan
             </ActionLink>
           </Empty>

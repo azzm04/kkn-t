@@ -40,16 +40,13 @@ try {
     "7",
     "4",
   ]);
-  await expect(
-    page.getByRole("heading", { name: "Cerita kita akan segera dimulai." }),
-  ).toBeVisible();
   await noOverflow();
   await page.screenshot({
     path: "/tmp/kknt-frontend-desktop.png",
     fullPage: true,
   });
   check("public landing real roster 30/7/4 and honest empty state");
-  for (const route of ["/struktur", "/proker", "/kegiatan", "/login"]) {
+  for (const route of ["/struktur", "/proker", "/login"]) {
     await goto(route);
     await noOverflow();
   }
@@ -71,7 +68,7 @@ try {
   await expect(page.locator("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).not.toBeVisible();
-  for (const route of ["/struktur", "/proker", "/kegiatan", "/login"]) {
+  for (const route of ["/struktur", "/proker", "/login"]) {
     await goto(route);
     await noOverflow();
   }
@@ -110,7 +107,51 @@ try {
     path: "/tmp/kknt-frontend-dashboard.png",
     fullPage: true,
   });
-  await goto("/kegiatan/baru");
+  const sidebarToggle = page.getByRole("button", { name: "Ciutkan sidebar" });
+  const sidebarBefore = await page.locator(".app-sidebar").boundingBox();
+  await sidebarToggle.click();
+  await expect(
+    page.getByRole("button", { name: "Lebarkan sidebar" }),
+  ).toBeVisible();
+  await page.waitForFunction(
+    (before) =>
+      document.querySelector(".app-sidebar").getBoundingClientRect().width <
+      before * 0.5,
+    sidebarBefore.width,
+  );
+  const sidebarAfter = await page.locator(".app-sidebar").boundingBox();
+  expect(sidebarAfter.width).toBeLessThan(sidebarBefore.width * 0.5);
+  await expect(
+    page.locator(".app-sidebar .sidebar-nav-label", { hasText: "Kegiatan" }),
+  ).not.toBeVisible();
+  await expect(
+    page.locator(".app-sidebar").getByRole("link", { name: /^Kegiatan$/ }),
+  ).toHaveAttribute("title", "Kegiatan");
+  await noOverflow();
+  await page.screenshot({ path: "/tmp/kknt-sidebar-collapsed.png" });
+  await goto("/app");
+  const stillCollapsed = await page.locator(".app-sidebar.is-collapsed").count();
+  expect(stillCollapsed).toBe(1);
+  await page.getByRole("button", { name: "Lebarkan sidebar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Ciutkan sidebar" }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await noOverflow();
+  const tabletToggleBox = await page
+    .locator(".sidebar-collapse-toggle")
+    .boundingBox();
+  const tabletBrandBox = await page
+    .locator(".sidebar-head .brand")
+    .boundingBox();
+  expect(tabletToggleBox.x).toBeGreaterThanOrEqual(
+    tabletBrandBox.x + tabletBrandBox.width,
+  );
+  await page.screenshot({ path: "/tmp/kknt-sidebar-tablet-head.png" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  check("tablet sidebar header: collapse toggle doesn't crowd the logo");
+  check("sidebar collapse toggle persists across reload and restores labels");
+  await goto("/app/kegiatan/baru");
   await expect(page.getByLabel("Deskripsi", { exact: true })).toHaveCount(0);
   await page
     .getByLabel("Nama kegiatan")
@@ -122,14 +163,19 @@ try {
     ends = new Date(Date.now() - 1800000);
   await page.getByLabel("Mulai (WIB)").fill(wib(starts));
   await page.getByLabel("Selesai (WIB)").fill(wib(ends));
+  await page.getByLabel("Sasaran peserta").selectOption("division");
+  const divisionTargets = page.getByRole("group", { name: "Pilih divisi" });
+  await expect(divisionTargets.getByRole("checkbox", { name: "BPH", exact: true })).toBeVisible();
+  await expect(divisionTargets.getByRole("checkbox", { name: "Koordinator · MD 2 (Kolam ikan)", exact: true })).toBeVisible();
+  await expect(divisionTargets.getByRole("checkbox")).toHaveCount(12);
   await page.getByLabel("Sasaran peserta").selectOption("members");
   await page.getByRole("checkbox", { name: "Azzam Syaiful Islam" }).check();
   await page.getByRole("button", { name: "Terbitkan kegiatan" }).click();
-  await page.waitForURL(/\/kegiatan\/\d+$/);
+  await page.waitForURL(/\/app\/kegiatan\/\d+$/);
   const activityPath = new URL(page.url()).pathname;
   const actual = await (
     await page.request.get(
-      origin + "/api" + activityPath.replace("/kegiatan/", "/activities/"),
+      origin + "/api" + activityPath.replace("/app/kegiatan/", "/activities/"),
     )
   ).json();
   expect(actual.startsAt.slice(0, 16)).toBe(starts.toISOString().slice(0, 16));
@@ -176,6 +222,38 @@ try {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
     "base64",
   );
+  await page.locator('input[name="photos"]').setInputFiles([
+    { name: "doc-1.png", mimeType: "image/png", buffer: png },
+    { name: "doc-2.png", mimeType: "image/png", buffer: png },
+    { name: "doc-3.png", mimeType: "image/png", buffer: png },
+  ]);
+  await page.screenshot({ path: "/tmp/kknt-doc-dropzone-filled.png", fullPage: true });
+  await page.getByRole("button", { name: "Unggah dokumentasi" }).click();
+  await expect(page.locator(".doc-item")).toHaveCount(3);
+  await noOverflow();
+  await page.screenshot({ path: "/tmp/kknt-doc-grid-desktop.png" });
+  const detailGridBox = await page.locator(".detail-grid").boundingBox();
+  const fullWidthBox = await page.locator(".full-width-section").boundingBox();
+  expect(fullWidthBox.width).toBeGreaterThan(detailGridBox.width * 0.95);
+  const desktopThumbBox = await page
+    .locator(".doc-item")
+    .first()
+    .locator(".photo-viewer-thumb")
+    .boundingBox();
+  expect(desktopThumbBox.width).toBeGreaterThan(fullWidthBox.width * 0.4);
+  expect(desktopThumbBox.width).toBeLessThan(fullWidthBox.width * 0.52);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await noOverflow();
+  const docGridBox = await page.locator(".doc-grid").boundingBox();
+  const firstThumbBox = await page
+    .locator(".doc-item")
+    .first()
+    .locator(".photo-viewer-thumb")
+    .boundingBox();
+  expect(firstThumbBox.width).toBeLessThan(docGridBox.width * 0.6);
+  await page.screenshot({ path: "/tmp/kknt-doc-grid-tablet.png" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  check("activity documentation panel spans full width on tablet/desktop");
   await page.locator("input[name=photo]").setInputFiles({
     name: "test-fixture.png",
     mimeType: "image/png",
@@ -183,7 +261,37 @@ try {
   });
   await page.getByRole("button", { name: "Kirim kehadiran" }).click();
   await expect(page.locator(".review-card")).toHaveCount(1);
-  await expect(page.locator(".evidence-photo")).toBeVisible();
+  const photoButton = page
+    .locator(".review-card")
+    .getByRole("button", { name: "Lihat Foto" });
+  await expect(photoButton).toBeVisible();
+  await expect(page.locator(".evidence-photo")).toHaveCount(0);
+  await photoButton.click();
+  const photoDialog = page.getByRole("dialog", { name: /Azzam Syaiful Islam/ });
+  await expect(photoDialog).toBeVisible();
+  await expect(photoDialog.locator(".evidence-photo")).toBeVisible();
+  await page.screenshot({ path: "/tmp/kknt-attendance-photo-modal-desktop.png" });
+  await page.keyboard.press("Escape");
+  await expect(photoDialog).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await photoButton.click();
+  const mobilePhotoDialog = page.getByRole("dialog", {
+    name: /Azzam Syaiful Islam/,
+  });
+  await expect(mobilePhotoDialog).toBeVisible();
+  const mobilePhotoBox = await mobilePhotoDialog.boundingBox();
+  expect(Math.abs(mobilePhotoBox.y + mobilePhotoBox.height / 2 - 844 / 2)).toBeLessThan(3);
+  await expect(
+    mobilePhotoDialog.getByRole("link", { name: "Unduh foto" }),
+  ).toBeVisible();
+  await noOverflow();
+  await page.screenshot({ path: "/tmp/kknt-attendance-photo-modal-mobile.png" });
+  const photoDownload = page.waitForEvent("download");
+  await mobilePhotoDialog.getByRole("link", { name: "Unduh foto" }).click();
+  expect((await photoDownload).suggestedFilename()).toMatch(/test-fixture\.png$/);
+  await page.getByRole("button", { name: "Tutup foto" }).click();
+  await expect(page.getByRole("dialog", { name: /Azzam Syaiful Islam/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByLabel("Alasan override review sendiri (wajib)")
     .fill("Verifikasi superadmin untuk pengujian alur.");
@@ -234,9 +342,26 @@ try {
   await expect(
     page.getByRole("heading", { name: "Transaksi uji UI sementara" }),
   ).toBeVisible();
+  const financeTransaction = page
+    .locator(".transaction")
+    .filter({ hasText: "Transaksi uji UI sementara" });
+  const receiptPhotoButton = financeTransaction.getByRole("button", {
+    name: /Lihat Foto/,
+  });
+  await expect(receiptPhotoButton).toBeVisible();
+  await expect(financeTransaction).not.toContainText("bukti-test.png");
+  await receiptPhotoButton.click();
+  const receiptDialog = page.getByRole("dialog", {
+    name: "Transaksi uji UI sementara",
+  });
+  await expect(receiptDialog).toBeVisible();
+  await expect(receiptDialog.locator(".evidence-photo")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "bukti-test.png" }),
+    receiptDialog.getByRole("link", { name: "Unduh foto" }),
   ).toBeVisible();
+  await page.screenshot({ path: "/tmp/kknt-finance-receipt-modal.png" });
+  await page.getByRole("button", { name: "Tutup foto" }).click();
+  await expect(receiptDialog).toHaveCount(0);
   await page
     .locator(".transaction")
     .getByRole("link", { name: "Sunting" })
@@ -247,6 +372,15 @@ try {
   await expect(page.locator(".transaction-end strong")).toContainText(
     "150.000",
   );
+  const financeAudit = page.locator(".audit-disclosure").filter({ hasText: "Riwayat perubahan keuangan" });
+  await financeAudit.locator("summary").click();
+  const latestAudit = financeAudit.locator(".audit-row").first();
+  await expect(latestAudit.locator(".audit-action")).toHaveText("Transaksi diperbarui");
+  await expect(latestAudit.locator("h3")).toHaveText("Transaksi uji UI sementara");
+  await expect(latestAudit.locator(".audit-change")).toBeVisible();
+  await expect(financeAudit.locator("pre")).toHaveCount(0);
+  await expect(financeAudit).not.toContainText("finance.update");
+  await page.screenshot({ path: "/tmp/kknt-finance-audit-friendly.png", fullPage: true });
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Excel", exact: true }).click();
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
@@ -310,10 +444,34 @@ try {
   await page.getByRole("checkbox", { name: "Hapus bukti-test.png" }).check();
   await page.getByRole("button", { name: "Simpan perubahan" }).click();
   await page.waitForURL("**/app/anggaran");
-  await expect(page.getByRole("link", { name: "bukti-test.png" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page
+      .locator(".transaction")
+      .filter({ hasText: "Transaksi uji UI sementara" })
+      .getByRole("button", { name: /Lihat Foto/ }),
+  ).toHaveCount(0);
   check("PDF export and explicit receipt removal");
+  const transactionCard = page.locator(".transaction").filter({ hasText: "Transaksi uji UI sementara" });
+  await transactionCard.getByRole("button", { name: "Hapus" }).click();
+  await page.getByRole("button", { name: "Ya, pindahkan" }).click();
+  await expect(page.getByRole("heading", { name: "Transaksi uji UI sementara" })).toHaveCount(0);
+  await page.locator(".finance-trash summary").click();
+  const trashRow = page.locator(".trash-row").filter({ hasText: "Transaksi uji UI sementara" });
+  await expect(trashRow).toBeVisible();
+  await trashRow.getByRole("button", { name: "Pulihkan" }).click();
+  await expect(page.getByRole("heading", { name: "Transaksi uji UI sementara" })).toBeVisible();
+  await page.locator(".transaction").filter({ hasText: "Transaksi uji UI sementara" }).getByRole("button", { name: "Hapus" }).click();
+  await page.getByRole("button", { name: "Ya, pindahkan" }).click();
+  const trashPanel = page.locator(".finance-trash");
+  if (!(await trashPanel.evaluate((element) => element.open))) {
+    await trashPanel.locator("summary").click();
+  }
+  const deletedRow = page.locator(".trash-row").filter({ hasText: "Transaksi uji UI sementara" });
+  await deletedRow.getByRole("button", { name: "Hapus permanen" }).click();
+  await page.getByRole("button", { name: "Ya, hapus permanen" }).click();
+  await expect(deletedRow).toHaveCount(0);
+  await expect(page.locator(".finance-trash summary")).toContainText("(0)");
+  check("finance soft delete, restore and permanent delete UI");
   const lateResponse = await page.request.post(origin + "/api/activities", {
     data: {
       ...actual,
@@ -326,7 +484,7 @@ try {
   });
   expect(lateResponse.ok()).toBe(true);
   const late = await lateResponse.json();
-  await goto("/kegiatan/" + late.id);
+  await goto("/app/kegiatan/" + late.id);
   await expect(
     page.getByText("Batas waktu pengiriman telah berakhir.", { exact: false }),
   ).toBeVisible();
@@ -351,8 +509,23 @@ try {
   );
   check("late superadmin override, absence reason, review rejection");
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() =>
+    localStorage.setItem("kknt-sidebar-collapsed", "1"),
+  );
+  await goto("/app");
+  await noOverflow();
+  const mobileMainBox = await page.locator(".app-main").boundingBox();
+  expect(mobileMainBox.x).toBeLessThan(2);
+  expect(mobileMainBox.width).toBeGreaterThan(370);
+  await expect(page.locator(".app-sidebar")).toBeHidden();
+  check("desktop sidebar-collapsed state doesn't shift mobile layout");
+  await page.evaluate(() =>
+    localStorage.setItem("kknt-sidebar-collapsed", "0"),
+  );
   for (const route of [
     "/app",
+    "/app/kegiatan",
+    "/app/proker",
     "/app/absensi",
     "/app/rekap-kehadiran",
     "/app/anggaran",
@@ -387,6 +560,49 @@ try {
   check(
     "375px authenticated routes no overflow; dashboard drawer and reduced motion",
   );
+
+  const coordinatorCredentials = readFileSync(
+    path.join(dataDir, "initial-credentials.csv"),
+    "utf8",
+  )
+    .split("\n")
+    .find((line) => line.includes("chiko.oriza"))
+    .match(/"([^"]*)"/g)
+    .map((value) => value.slice(1, -1));
+  const coordinatorContext = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    timezoneId: "Asia/Jakarta",
+  });
+  const coordinatorPage = await coordinatorContext.newPage();
+  coordinatorPage.setDefaultTimeout(12000);
+  coordinatorPage.on("pageerror", (error) => errors.push(error.message));
+  await coordinatorPage.goto(origin + "/login");
+  await coordinatorPage.getByLabel("Username", { exact: true }).fill(coordinatorCredentials[1]);
+  await coordinatorPage.locator("input[name=password]").fill(coordinatorCredentials[2]);
+  await coordinatorPage.getByRole("button", { name: "Masuk ruang tim" }).click();
+  await coordinatorPage.waitForURL("**/app/pengaturan");
+  const coordinatorPassword = randomBytes(24).toString("base64url");
+  await coordinatorPage.getByLabel("Kata sandi saat ini").fill(coordinatorCredentials[2]);
+  await coordinatorPage.getByLabel("Kata sandi baru", { exact: false }).first().fill(coordinatorPassword);
+  await coordinatorPage.getByLabel("Konfirmasi kata sandi baru").fill(coordinatorPassword);
+  await coordinatorPage.getByRole("button", { name: "Perbarui kata sandi" }).click();
+  await coordinatorPage.goto(origin + "/app/rekap-kehadiran");
+  await expect(coordinatorPage.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
+  await expect(coordinatorPage.getByText("Cakupan anggota:", { exact: false })).toContainText("MD 2 (Kolam ikan)");
+  const coordinatorMemberCount = await coordinatorPage.locator(".attendance-member").count();
+  expect(coordinatorMemberCount).toBeGreaterThan(0);
+  expect(coordinatorMemberCount).toBeLessThan(30);
+  await coordinatorPage.getByLabel("Jenis kegiatan").selectOption("proker");
+  await coordinatorPage.getByLabel("Dari tanggal").fill("2020-01-01");
+  await coordinatorPage.getByLabel("Sampai tanggal").fill("2099-12-31");
+  const exportLink = coordinatorPage.getByRole("link", { name: "Export Excel" });
+  await expect(exportLink).toHaveAttribute("href", /type=proker.*from=2020-01-01.*to=2099-12-31/);
+  const coordinatorDownload = coordinatorPage.waitForEvent("download");
+  await exportLink.click();
+  expect((await coordinatorDownload).suggestedFilename()).toMatch(/rekap-kehadiran-anggota\.xlsx$/);
+  await coordinatorContext.close();
+  check("coordinator attendance report is program-scoped with filters and export");
+
   expect(errors).toEqual([]);
   check("zero browser page errors");
   console.log(

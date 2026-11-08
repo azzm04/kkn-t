@@ -5,12 +5,12 @@ services:
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
-      PORT: 4311
+      PORT: 8080
       DATA_DIR: /app/data/runtime
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:4311,http://127.0.0.1:4311}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://sulingkarya.site,https://www.sulingkarya.site}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
     ports:
-      - "127.0.0.1:4311:4311"
+      - "127.0.0.1:8080:8080"
     volumes:
       - kknt_data:/app/data/runtime
 volumes:

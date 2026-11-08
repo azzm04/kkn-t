@@ -41,12 +41,14 @@ const passwordValid = value => {
 const privileged = user => user && ['superadmin', 'bph'].includes(user.role);
 const financeManager = user => user && (user.role === 'superadmin' || (user.role === 'bph' && /^Bendahara\b/i.test(user.bphTitle || '')));
 const manageActivity = (user, activity) => user && (privileged(user) || (activity.programId && user.coordinatorProgramIds.includes(activity.programId)));
-const isPDD = user => user?.division === 'Divisi PDD';
-// Documentation (foto kegiatan) may be added by activity managers and by any active PDD member.
-const canDocument = (user, activity) => user?.active && (manageActivity(user, activity) || isPDD(user));
+const BPH_TARGET = '__bph__';
+const COORDINATOR_TARGET_PREFIX = '__coordinator_program__:';
+const matchesDivisionTarget = (user, target) => target === user.division || (target === BPH_TARGET && user.role === 'bph') || (typeof target === 'string' && target.startsWith(COORDINATOR_TARGET_PREFIX) && user.coordinatorProgramIds.includes(Number(target.slice(COORDINATOR_TARGET_PREFIX.length))));
+// PDD documents every activity; program members/coordinators, BPH, and superadmin retain their access.
+const canDocument = (user, activity) => Boolean(user?.active && (user.division === 'Divisi PDD' || privileged(user) || (activity.programId && (user.programIds.includes(activity.programId) || user.coordinatorProgramIds.includes(activity.programId)))));
 const approveActivity = (user, activity) => user && (user.role === 'superadmin' || user.id === activity.creatorId);
 const inspectActivity = (user, activity) => privileged(user) || user?.id === activity.creatorId;
-const eligible = (user, activity) => Boolean(user?.active && (activity.targetType === 'all' || (activity.targetType === 'division' && activity.targetIds.includes(user.division)) || (activity.targetType === 'program' && activity.targetIds.some(id => user.programIds.includes(id))) || (activity.targetType === 'members' && activity.targetIds.includes(user.id))));
+const eligible = (user, activity) => Boolean(user?.active && (activity.targetType === 'all' || (activity.targetType === 'division' && activity.targetIds.some(target => matchesDivisionTarget(user, target))) || (activity.targetType === 'program' && activity.targetIds.some(id => user.programIds.includes(id))) || (activity.targetType === 'members' && activity.targetIds.includes(user.id))));
 
 export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'data/runtime'), rosterPath = path.join(root, 'data/roster.json'), allowedOrigins } = {}) {
   const store = openStore(dataDir, rosterPath);
@@ -113,8 +115,12 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     if (month < 1 || month > 12 || day < 1 || day > daysInMonth) fail(400, `${label} tidak valid.`);
     return value;
   };
-  function attendanceSummary(query = {}) {
-    const activeUsers = users().filter(candidate => candidate.active);
+  function attendanceSummary(query = {}, viewer) {
+    const managedProgramIds = privileged(viewer) ? null : viewer.coordinatorProgramIds;
+    const allActiveUsers = users().filter(candidate => candidate.active);
+    const activeUsers = managedProgramIds
+      ? allActiveUsers.filter(candidate => candidate.programIds.some(id => managedProgramIds.includes(id)))
+      : allActiveUsers;
     const type = query.type ? choice(query.type, ['all', 'rapat', 'proker'], 'Jenis kegiatan') : 'all';
     const division = text(query.division, 'Divisi', 120);
     const search = text(query.search, 'Pencarian', 120).toLocaleLowerCase('id-ID');
@@ -176,6 +182,12 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const averageRate = rated.length ? Math.round((rated.reduce((total, member) => total + member.attendanceRate, 0) / rated.length) * 10) / 10 : null;
     return {
       generatedAt: now(),
+      scope: {
+        restricted: Boolean(managedProgramIds),
+        programs: managedProgramIds
+          ? programRows().filter(program => managedProgramIds.includes(program.id)).map(({ id, name }) => ({ id, name }))
+          : [],
+      },
       filters: { type, division, search: text(query.search, 'Pencarian', 120), from, to },
       divisions,
       activityCount: activities.length,
@@ -253,13 +265,14 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.json(users().filter(u => u.active).map(({ id, name, division, programIds }) => ({ id, name, division, programIds })));
   });
   app.get('/api/programs', (req, res) => res.json(programRows()));
-  app.get('/api/activities', (req, res) => res.json(all('activities').map(a => activityView(a, req.user))));
-  app.get('/api/activities/:id', (req, res) => res.json(activityView(activity(req.params.id), req.user, true)));
+  // Activities are private to logged-in members (Ruang Kegiatan is not public).
+  app.get('/api/activities', auth, (req, res) => res.json(all('activities').map(a => activityView(a, req.user))));
+  app.get('/api/activities/:id', auth, (req, res) => res.json(activityView(activity(req.params.id), req.user, true)));
   app.get('/api/public/overview', (req, res) => {
     const active = users().filter(u => u.active);
     const programs = programRows();
-    const activities = all('activities').map(a => activityView(a, null));
-    res.json({ memberCount: active.length, programCount: programs.length, activityCount: activities.length, divisions: [...new Set(active.map(u => u.division).filter(Boolean))], members: active.map(u => ({ name: u.name, title: u.bphTitle || u.title || 'Anggota', division: u.division })), programs, activities });
+    const activityCount = db.prepare('SELECT COUNT(*) AS c FROM activities').get().c;
+    res.json({ memberCount: active.length, programCount: programs.length, activityCount, divisions: [...new Set(active.map(u => u.division).filter(Boolean))], members: active.map(u => ({ name: u.name, title: u.bphTitle || u.title || 'Anggota', division: u.division })), programs });
   });
   function editableActivity(body, old = {}) {
     const source = { ...old, ...body };
@@ -279,7 +292,12 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
         if (result.targetIds.includes(null)) fail(400, 'Program target tidak valid.');
       }
       if (result.targetType === 'members') result.targetIds = result.targetIds.map(id => { const u = user(integer(id)); if (!u?.active) fail(400, 'Anggota target tidak ditemukan atau tidak aktif.'); return u.id; });
-      if (result.targetType === 'division') { const divisions = new Set(users().map(u => u.division).filter(Boolean)); if (result.targetIds.some(v => !divisions.has(v))) fail(400, 'Divisi target tidak ditemukan.'); }
+      if (result.targetType === 'division') {
+        const divisions = new Set(users().map(u => u.division).filter(Boolean));
+        divisions.add(BPH_TARGET);
+        for (const { id } of db.prepare('SELECT id FROM programs').all()) divisions.add(`${COORDINATOR_TARGET_PREFIX}${id}`);
+        if (result.targetIds.some(v => !divisions.has(v))) fail(400, 'Divisi atau kelompok target tidak ditemukan.');
+      }
     }
     return result;
   }
@@ -398,14 +416,14 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     } else if (file.kind === 'documentation') {
       // Documentation photos are visible to any authenticated member (transparansi tim).
       if (!db.prepare('SELECT id FROM documentation WHERE fileId=?').get(file.id)) fail(404, 'Berkas tidak ditemukan.');
-    } else if (file.kind !== 'finance' || !get('transactions', file.entityId)) fail(404, 'Berkas tidak ditemukan.');
+    } else if (file.kind !== 'finance' || !get('transactions', file.entityId) || get('transactions', file.entityId).deletedAt) fail(404, 'Berkas tidak ditemukan.');
     res.set('Content-Security-Policy', "default-src 'none'; sandbox");
     res.attachment(file.name).type(file.mime).send(Buffer.from(file.bytes));
   });
   app.get('/api/activities/:id/documentation', auth, (req, res) => res.json(documentationRows(activity(req.params.id).id)));
   app.post('/api/activities/:id/documentation', auth, changedPassword, uploadDocs.array('photos', 10), (req, res) => {
     const a = activity(req.params.id);
-    if (!canDocument(req.user, a)) fail(403, 'Hanya pengelola kegiatan atau Divisi PDD yang dapat menambah dokumentasi.');
+    if (!canDocument(req.user, a)) fail(403, 'Hanya Divisi PDD, anggota program terkait, koordinator, BPH, atau superadmin yang dapat menambah dokumentasi.');
     if (!req.files?.length) fail(400, 'Pilih setidaknya satu foto dokumentasi.');
     const existing = db.prepare('SELECT COUNT(*) AS n FROM documentation WHERE activityId=?').get(a.id).n;
     if (existing + req.files.length > 50) fail(400, 'Maksimal 50 foto dokumentasi per kegiatan.');
@@ -438,20 +456,24 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.json({ ok: true });
   });
 
-  const transactionView = row => ({ ...row, createdByName: user(row.createdBy)?.name || row.createdByName, files: db.prepare("SELECT id,name FROM files WHERE kind='finance' AND entityId=? ORDER BY id").all(row.id) });
+  const transactionView = row => ({ ...row, createdByName: user(row.createdBy)?.name || row.createdByName, files: db.prepare("SELECT id,name,mime FROM files WHERE kind='finance' AND entityId=? ORDER BY id").all(row.id) });
+  const activeTransactions = () => all('transactions').filter(row => !row.deletedAt);
   app.get('/api/finance', auth, (req, res) => {
-    const transactions = all('transactions').map(transactionView);
+    const transactions = activeTransactions().map(transactionView);
     const income = transactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
     const expense = transactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
-    res.json({ income, expense, balance: income - expense, transactions, canManage: Boolean(financeManager(req.user)) });
+    const canManage = Boolean(financeManager(req.user));
+    const deletedTransactions = canManage ? all('transactions').filter(row => row.deletedAt).map(transactionView) : undefined;
+    res.json({ income, expense, balance: income - expense, transactions, ...(canManage ? { deletedTransactions } : {}), canManage });
   });
   const financeAccess = (req, res, next) => financeManager(req.user) ? next() : res.status(403).json({ error: 'Hanya bendahara atau superadmin dapat mengelola anggaran.' });
   function financeWrite(req, res) {
     const old = req.params.id ? get('transactions', integer(req.params.id)) || fail(404, 'Transaksi tidak ditemukan.') : null;
+    if (old?.deletedAt) fail(404, 'Transaksi tidak ditemukan.');
     const source = { ...old, ...req.body };
     const data = { type: choice(source.type, ['income', 'expense'], 'Jenis transaksi'), amount: integer(source.amount, 'Nominal'), title: text(source.title, 'Judul', 200, true), category: text(source.category, 'Kategori', 100, true), date: text(source.date, 'Tanggal', 10, true), programId: programId(source.programId), notes: text(source.notes, 'Catatan', 10000) };
     if (!/^\d{4}-\d\d-\d\d$/.test(data.date) || !Number.isFinite(Date.parse(data.date)) || new Date(data.date).toISOString().slice(0, 10) !== data.date) fail(400, 'Tanggal transaksi tidak valid.');
-    const total = all('transactions').filter(t => t.id !== old?.id && t.type === data.type).reduce((sum, t) => sum + BigInt(t.amount), BigInt(data.amount));
+    const total = activeTransactions().filter(t => t.id !== old?.id && t.type === data.type).reduce((sum, t) => sum + BigInt(t.amount), BigInt(data.amount));
     if (total > BigInt(Number.MAX_SAFE_INTEGER)) fail(400, 'Total transaksi melampaui batas nominal aman.');
     const incoming = (req.files || []).map(f => validateFile(f, true));
     const removing = list(req.body.removeFileIds ?? [], 'Berkas dihapus').map(id => integer(id));
@@ -472,6 +494,39 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   }
   app.post('/api/finance', auth, changedPassword, financeAccess, upload.array('receipts', 3), financeWrite);
   app.patch('/api/finance/:id', auth, changedPassword, financeAccess, upload.array('receipts', 3), financeWrite);
+  app.delete('/api/finance/:id', auth, changedPassword, financeAccess, (req, res) => {
+    const row = get('transactions', integer(req.params.id)) || fail(404, 'Transaksi tidak ditemukan.');
+    if (row.deletedAt) fail(409, 'Transaksi sudah berada di sampah.');
+    const after = { ...row, deletedAt: now(), deletedBy: req.user.id, deletedByName: req.user.name };
+    atomic(() => {
+      update('transactions', row.id, after);
+      audit(req.user.id, 'finance.soft_delete', 'finance', row.id, { before: transactionView(row), after });
+    });
+    res.json({ ok: true });
+  });
+  app.post('/api/finance/:id/restore', auth, changedPassword, financeAccess, (req, res) => {
+    const row = get('transactions', integer(req.params.id)) || fail(404, 'Transaksi tidak ditemukan.');
+    if (!row.deletedAt) fail(409, 'Transaksi tidak berada di sampah.');
+    const { deletedAt, deletedBy, deletedByName, ...restored } = row;
+    const after = { ...restored, updatedAt: now() };
+    const saved = atomic(() => {
+      const value = update('transactions', row.id, after);
+      audit(req.user.id, 'finance.restore', 'finance', row.id, { before: row, after: value });
+      return value;
+    });
+    res.json(transactionView(saved));
+  });
+  app.delete('/api/finance/:id/permanent', auth, changedPassword, financeAccess, (req, res) => {
+    const row = get('transactions', integer(req.params.id)) || fail(404, 'Transaksi tidak ditemukan.');
+    if (!row.deletedAt) fail(409, 'Pindahkan transaksi ke sampah sebelum menghapus permanen.');
+    const before = transactionView(row);
+    atomic(() => {
+      db.prepare("DELETE FROM files WHERE kind='finance' AND entityId=?").run(row.id);
+      db.prepare('DELETE FROM transactions WHERE id=?').run(row.id);
+      audit(req.user.id, 'finance.hard_delete', 'finance', row.id, { before });
+    });
+    res.json({ ok: true });
+  });
   const auditRows = where => db.prepare(`SELECT a.*,u.data AS actorData FROM audit a LEFT JOIN users u ON u.id=a.actorId ${where} ORDER BY a.id DESC LIMIT 500`).all().map(({ actorData, details, ...row }) => ({ ...row, actorName: actorData ? JSON.parse(actorData).name : null, details: JSON.parse(details) }));
   app.get('/api/finance/audit', auth, (req, res) => { if (!privileged(req.user)) fail(403, 'Hanya BPH atau superadmin dapat melihat audit.'); res.json(auditRows("WHERE a.entityType='finance'")); });
   app.get('/api/audit', auth, admin, (req, res) => res.json(auditRows('')));
@@ -530,13 +585,14 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.json({ ok: true });
   });
 
+  const attendanceReportAccess = viewer => privileged(viewer) || Boolean(viewer?.coordinatorProgramIds?.length);
   app.get('/api/attendance/summary', auth, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Rekap seluruh anggota hanya tersedia untuk BPH dan superadmin.');
-    res.json(attendanceSummary(req.query));
+    if (!attendanceReportAccess(req.user)) fail(403, 'Rekap kehadiran hanya tersedia untuk BPH, superadmin, dan koordinator program kerja.');
+    res.json(attendanceSummary(req.query, req.user));
   });
   app.get('/api/export/attendance-summary', auth, async (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Export rekap seluruh anggota hanya tersedia untuk BPH dan superadmin.');
-    const report = attendanceSummary(req.query);
+    if (!attendanceReportAccess(req.user)) fail(403, 'Export rekap kehadiran hanya tersedia untuk BPH, superadmin, dan koordinator program kerja.');
+    const report = attendanceSummary(req.query, req.user);
     const rows = report.members.map((member, index) => ({
       no: index + 1,
       name: member.name,
@@ -589,7 +645,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const format = exportFormat(req);
     const filter = req.query.programId ? programId(req.query.programId) : null;
     const programs = programRows();
-    const rows = all('transactions').filter(t => !filter || t.programId === filter).map(t => ({ ...t, program: programs.find(p => p.id === t.programId)?.name || 'Umum', createdByName: user(t.createdBy)?.name || t.createdByName, updatedAt: wib(t.updatedAt) }));
+    const rows = activeTransactions().filter(t => !filter || t.programId === filter).map(t => ({ ...t, program: programs.find(p => p.id === t.programId)?.name || 'Umum', createdByName: user(t.createdBy)?.name || t.createdByName, updatedAt: wib(t.updatedAt) }));
     await sendReport(res, format, 'rekap-anggaran', 'Rekap Anggaran', [['Tanggal', 'date'], ['Jenis', 'type'], ['Judul', 'title', 40], ['Kategori', 'category'], ['Nominal (IDR)', 'amount'], ['Program', 'program', 35], ['Catatan', 'notes', 40], ['Diperbarui (WIB)', 'updatedAt', 28], ['Dicatat oleh', 'createdByName', 30]], rows);
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));

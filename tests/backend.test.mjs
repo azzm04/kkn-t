@@ -124,6 +124,26 @@ test('isolated real SQLite backend integration', async t => {
     assert.equal(readAll.ok, true);
     assert.equal((await request('/api/notifications', { cookie: member.cookie })).body.unreadCount, 0);
   });
+  await t.test('division targeting supports BPH and coordinators per program', async () => {
+    const bphEvent = await postEvent(chair, { targetType: 'division', targetIds: ['__bph__'] });
+    assert.equal((await request(`/api/activities/${bphEvent.id}`, { cookie: chair.cookie })).body.eligible, true);
+    assert.equal((await request(`/api/activities/${bphEvent.id}`, { cookie: treasurer.cookie })).body.eligible, true);
+    assert.equal((await request(`/api/activities/${bphEvent.id}`, { cookie: member.cookie })).body.eligible, false);
+    const bphNotice = (await request('/api/notifications', { cookie: chair.cookie })).body.items;
+    assert.ok(bphNotice.some(item => item.activityId === bphEvent.id));
+    assert.ok(!(await request('/api/notifications', { cookie: member.cookie })).body.items.some(item => item.activityId === bphEvent.id));
+
+    const coordinatorEvent = await postEvent(chair, { targetType: 'division', targetIds: ['__coordinator_program__:2'] });
+    assert.equal((await request(`/api/activities/${coordinatorEvent.id}`, { cookie: coordinator.cookie })).body.eligible, true);
+    assert.equal((await request(`/api/activities/${coordinatorEvent.id}`, { cookie: chair.cookie })).body.eligible, false);
+    assert.equal((await request(`/api/activities/${coordinatorEvent.id}`, { cookie: member.cookie })).body.eligible, false);
+    assert.ok((await request('/api/notifications', { cookie: coordinator.cookie })).body.items.some(item => item.activityId === coordinatorEvent.id));
+    assert.ok(!(await request('/api/notifications', { cookie: member.cookie })).body.items.some(item => item.activityId === coordinatorEvent.id));
+    await request(`/api/activities/${coordinatorEvent.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Bukan koordinator' }), status: 403 });
+    await request(`/api/activities/${coordinatorEvent.id}/attendance`, { cookie: coordinator.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji target koordinator' }), status: 201 });
+    await postEvent(chair, { targetType: 'division', targetIds: ['__coordinator_program__:999'] }, 400);
+    await postEvent(chair, { targetType: 'division', targetIds: ['__unknown_group__'] }, 400);
+  });
   await t.test('photo signature/size, absence reason validation and duplicate protection', async () => {
     const url = `/api/activities/${event.id}/attendance`;
     await request(url, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }), status: 400 });
@@ -144,8 +164,9 @@ test('isolated real SQLite backend integration', async t => {
     assert.equal((await request(`/api/activities/${event.id}/attendance`, { cookie: other.cookie })).body.length, 0);
     assert.equal((await request(`/api/activities/${event.id}/attendance`, { cookie: member.cookie })).body.length, 1);
     assert.equal((await request(`/api/activities/${event.id}/attendance`, { cookie: treasurer.cookie })).body.length, 1);
-    const publicDetail = (await request(`/api/activities/${event.id}`)).body;
-    assert.ok(!('myAttendance' in publicDetail)); assert.ok(!('attendance' in publicDetail));
+    await request(`/api/activities/${event.id}`, { status: 401 });
+    const privateDetail = (await request(`/api/activities/${event.id}`, { cookie: other.cookie })).body;
+    assert.ok('myAttendance' in privateDetail); assert.ok(!('attendance' in privateDetail));
     await request(`/api/attendance/${record.id}/review`, { cookie: treasurer.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
     await request(`/api/attendance/${record.id}/review`, { cookie: other.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
   });
@@ -216,6 +237,28 @@ test('isolated real SQLite backend integration', async t => {
     assert.equal(sheet.getCell('B2').value, member.user.name);
     assert.equal(sheet.rowCount, 2);
   });
+  await t.test('coordinator attendance summary and export are restricted to managed program members', async () => {
+    const participants = (await request('/api/participants', { cookie: coordinator.cookie })).body;
+    const managedIds = new Set(coordinator.user.coordinatorProgramIds);
+    const expectedMembers = participants.filter(person => person.programIds.some(id => managedIds.has(id)));
+    const expectedIds = expectedMembers.map(person => person.id).sort((a, b) => a - b);
+    const report = (await request('/api/attendance/summary', { cookie: coordinator.cookie })).body;
+    assert.equal(report.scope.restricted, true);
+    assert.deepEqual(report.scope.programs.map(program => program.id).sort((a, b) => a - b), [...managedIds].sort((a, b) => a - b));
+    assert.deepEqual(report.members.map(person => person.id).sort((a, b) => a - b), expectedIds);
+    assert.equal(report.summary.memberCount, expectedMembers.length);
+    assert.ok(report.summary.memberCount < 30);
+    const filtered = (await request('/api/attendance/summary?type=rapat&from=2020-01-01&to=2099-12-31', { cookie: coordinator.cookie })).body;
+    assert.deepEqual(filtered.members.map(person => person.id).sort((a, b) => a - b), expectedIds);
+    assert.ok(filtered.members.every(person => person.history.every(item => item.type === 'rapat')));
+    const response = await request('/api/export/attendance-summary?type=rapat&from=2020-01-01&to=2099-12-31', { cookie: coordinator.cookie, raw: true });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    const sheet = workbook.worksheets[0];
+    assert.equal(sheet.rowCount, expectedMembers.length + 1);
+    const exportedNames = sheet.getRows(2, expectedMembers.length).map(row => row.getCell(2).value).sort();
+    assert.deepEqual(exportedNames, expectedMembers.map(person => person.name).sort());
+  });
   await t.test('eligibility independent from management, start/deadline and late override', async () => {
     const targeted = await postEvent(chair, { targetType: 'members', targetIds: [member.user.id] });
     assert.ok((await request('/api/notifications', { cookie: member.cookie })).body.items.some(item => item.activityId === targeted.id));
@@ -223,7 +266,9 @@ test('isolated real SQLite backend integration', async t => {
     const url = `/api/activities/${targeted.id}/attendance`;
     await request(url, { cookie: chair.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 403 });
     await request(url, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji', overrideUserId: other.user.id, overrideReason: 'Uji' }), status: 403 });
-    assert.deepEqual((await request(`/api/activities/${targeted.id}`)).body.targetIds, []);
+    // Activities require login now (no anonymous viewer); member targetIds are only exposed to authenticated members.
+    await request(`/api/activities/${targeted.id}`, { status: 401 });
+    assert.deepEqual((await request(`/api/activities/${targeted.id}`, { cookie: admin.cookie })).body.targetIds, [member.user.id]);
     const future = await postEvent(chair, { startsAt: new Date(Date.now() + 3600000).toISOString(), endsAt: new Date(Date.now() + 7200000).toISOString() });
     await request(`/api/activities/${future.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji' }), status: 400 });
     const late = await postEvent(chair, { startsAt: new Date(Date.now() - 80 * 3600000).toISOString(), endsAt: new Date(Date.now() - 72 * 3600000).toISOString() });
@@ -261,8 +306,8 @@ test('isolated real SQLite backend integration', async t => {
     const downloaded = await request(`/api/files/${attendance.photoId}`, { cookie: member.cookie, raw: true });
     assert.equal((await downloaded.arrayBuffer()).byteLength, exact.length);
     await request('/api/auth/login', { method: 'POST', status: 400 });
-    await request('/api/activities/not-an-id', { status: 400 });
-    await request('/api/activities/999999', { status: 404 });
+    await request('/api/activities/not-an-id', { cookie: admin.cookie, status: 400 });
+    await request('/api/activities/999999', { cookie: admin.cookie, status: 404 });
     await postEvent(chair, { targetType: 'program', targetIds: [null] }, 400);
     const blocked = await fetch(base + '/api/auth/logout', { method: 'POST', headers: { Cookie: admin.cookie, 'Sec-Fetch-Site': 'cross-site' } });
     assert.equal(blocked.status, 403);
@@ -278,6 +323,7 @@ test('isolated real SQLite backend integration', async t => {
     await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, [['receipts', Buffer.from('invalid'), 'test.pdf']]), status: 400 });
     finance = (await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, [['receipts', png], ['receipts', pdf, 'bukti.pdf'], ['receipts', png, 'dua.png']]), status: 201 })).body;
     assert.equal(finance.files.length, 3);
+    assert.deepEqual(finance.files.map(file => file.mime), ['image/png', 'application/pdf', 'image/png']);
     await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ title: 'Uji ubah' }, [['receipts', png]]), status: 400 });
     await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ removeFileIds: [999999] }), status: 400 });
     await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, Array.from({ length: 4 }, () => ['receipts', png])), status: 400 });
@@ -299,6 +345,36 @@ test('isolated real SQLite backend integration', async t => {
     await request('/api/finance/audit', { cookie: member.cookie, status: 403 });
     const logs = (await request('/api/finance/audit', { cookie: chair.cookie })).body;
     assert.ok(logs.some(log => log.action === 'finance.update' && log.details.before && log.details.after));
+  });
+  await t.test('finance soft delete, restore and hard delete preserve totals, ACL and audit', async () => {
+    const disposable = (await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form({ type: 'income', amount: 1234, title: 'Transaksi untuk dihapus', category: 'Pengujian', date: '2026-11-06', programId: 2 }, [['receipts', png, 'hapus.png']]), status: 201 })).body;
+    const receiptId = disposable.files[0].id;
+    await request(`/api/finance/${disposable.id}`, { cookie: member.cookie, method: 'DELETE', status: 403 });
+    await request(`/api/finance/${disposable.id}/permanent`, { cookie: treasurer.cookie, method: 'DELETE', status: 409 });
+    await request(`/api/finance/${disposable.id}`, { cookie: treasurer.cookie, method: 'DELETE' });
+    await request(`/api/finance/${disposable.id}`, { cookie: treasurer.cookie, method: 'DELETE', status: 409 });
+    await request(`/api/finance/${disposable.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ title: 'Tidak boleh diubah' }), status: 404 });
+    await request(`/api/files/${receiptId}`, { cookie: member.cookie, status: 404 });
+    const afterDelete = (await request('/api/finance', { cookie: member.cookie })).body;
+    assert.equal(afterDelete.balance, 75000);
+    assert.ok(!afterDelete.transactions.some(t => t.id === disposable.id));
+    assert.ok(!('deletedTransactions' in afterDelete));
+    const managerView = (await request('/api/finance', { cookie: treasurer.cookie })).body;
+    assert.ok(managerView.deletedTransactions.some(t => t.id === disposable.id));
+    await request(`/api/finance/${disposable.id}/restore`, { cookie: treasurer.cookie, method: 'POST' });
+    const restored = (await request('/api/finance', { cookie: treasurer.cookie })).body;
+    assert.ok(restored.transactions.some(t => t.id === disposable.id));
+    assert.equal(restored.balance, 76234);
+    await request(`/api/files/${receiptId}`, { cookie: member.cookie, raw: true });
+    await request(`/api/finance/${disposable.id}`, { cookie: treasurer.cookie, method: 'DELETE' });
+    await request(`/api/finance/${disposable.id}/permanent`, { cookie: treasurer.cookie, method: 'DELETE' });
+    await request(`/api/files/${receiptId}`, { cookie: member.cookie, status: 404 });
+    await request(`/api/finance/${disposable.id}/restore`, { cookie: treasurer.cookie, method: 'POST', status: 404 });
+    const finalView = (await request('/api/finance', { cookie: treasurer.cookie })).body;
+    assert.ok(!finalView.deletedTransactions.some(t => t.id === disposable.id));
+    assert.equal(finalView.balance, 75000);
+    const logs = (await request('/api/finance/audit', { cookie: chair.cookie })).body;
+    for (const action of ['finance.soft_delete', 'finance.restore', 'finance.hard_delete']) assert.ok(logs.some(log => log.action === action && log.entityId === disposable.id));
   });
   await t.test('real Excel/PDF exports, not-submitted participants, pending not counted hadir and report ACL', async () => {
     await request(`/api/export/attendance?format=xlsx&userId=${other.user.id}`, { cookie: member.cookie, status: 403 });
@@ -369,7 +445,7 @@ test('isolated real SQLite backend integration', async t => {
     await request(`/api/activities/${chairEvent.id}`, { cookie: freshMember.cookie, method: 'DELETE', status: 403 });
     // Creator deletes own activity with no attendance.
     await request(`/api/activities/${chairEvent.id}`, { cookie: freshChair.cookie, method: 'DELETE' });
-    await request(`/api/activities/${chairEvent.id}`, { status: 404 });
+    await request(`/api/activities/${chairEvent.id}`, { cookie: freshChair.cookie, status: 404 });
     assert.ok(!(await request('/api/notifications', { cookie: freshMember.cookie })).body.items.some(item => item.activityId === chairEvent.id));
     // Coordinator can delete own program activity; once it has attendance only superadmin may.
     const owned = await postEvent(freshCoordinator, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
@@ -377,44 +453,59 @@ test('isolated real SQLite backend integration', async t => {
     await request(`/api/activities/${owned.id}`, { cookie: freshCoordinator.cookie, method: 'DELETE', status: 409 });
     await request(`/api/activities/${owned.id}`, { cookie: admin.cookie, method: 'DELETE' });
     // Cascade: activity gone, its attendance gone, and evidence file no longer downloadable.
-    await request(`/api/activities/${owned.id}`, { status: 404 });
+    await request(`/api/activities/${owned.id}`, { cookie: admin.cookie, status: 404 });
     await request(`/api/activities/${owned.id}/attendance`, { cookie: admin.cookie, status: 404 });
     await request(`/api/files/${attendance.photoId}`, { cookie: admin.cookie, status: 404 });
     const log = (await request('/api/audit', { cookie: admin.cookie })).body;
     assert.ok(log.some(entry => entry.action === 'activity.delete' && entry.entityId === owned.id && entry.details.removedAttendance === 1));
   });
-  await t.test('activity documentation: managers and PDD add, all members view, uploader/manager/superadmin delete', async () => {
-    const pdd = await login('dinda.dea'); // Ketua Divisi PDD
-    const pddMember = await login('rafaella.chika'); // anggota Divisi PDD
-    const outsider = await login('astama.naufal'); // Divisi Acara, bukan pengelola
-    const docEvent = await postEvent(chair);
-    // Non-manager non-PDD cannot add documentation.
-    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: outsider.cookie, method: 'POST', body: form({ caption: 'coba' }, [['photos', png]]), status: 403 });
-    // PDD member (not a manager) can add — even to a rapat they don't manage.
-    const added = (await request(`/api/activities/${docEvent.id}/documentation`, { cookie: pddMember.cookie, method: 'POST', body: form({ caption: 'Foto rapat' }, [['photos', png], ['photos', png]]), status: 201 })).body;
+  await t.test('activity documentation: PDD/global and scoped upload access, outsiders read only, authorized deletion', async () => {
+    const programCoordinator = await login('chiko.oriza');
+    const programMember = await login('astama.naufal'); // anggota program 2
+    const outsider = await login('maydhira.dyaniputri'); // bukan anggota program 2
+    const pdd = await login('dinda.dea'); // PDD, bukan anggota program 2
+    const docEvent = await postEvent(programCoordinator, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
+    // Any member of the activity's program can add documentation.
+    const added = (await request(`/api/activities/${docEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({ caption: 'Foto program' }, [['photos', png], ['photos', png]]), status: 201 })).body;
     assert.equal(added.added, 2); assert.equal(added.documentation.length, 2);
-    // Manager (chair) can also add.
+    // Outsiders are read-only; BPH and superadmin keep global upload access.
+    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: outsider.cookie, method: 'POST', body: form({ caption: 'coba' }, [['photos', png]]), status: 403 });
+    const pddAdded = (await request(`/api/activities/${docEvent.id}/documentation`, { cookie: pdd.cookie, method: 'POST', body: form({ caption: 'Dokumentasi lintas program oleh PDD' }, [['photos', png]]), status: 201 })).body;
+    const pddDoc = pddAdded.documentation.find(doc => doc.uploaderId === pdd.user.id);
+    assert.ok(pddDoc);
+    await request(`/api/documentation/${pddDoc.id}`, { cookie: pdd.cookie, method: 'DELETE' });
     await request(`/api/activities/${docEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
-    // Any authenticated member sees documentation in the detail payload and can fetch the file.
+    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: admin.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
+    // Any authenticated member sees documentation and can fetch files.
     const detail = (await request(`/api/activities/${docEvent.id}`, { cookie: outsider.cookie })).body;
-    assert.equal(detail.documentation.length, 3);
+    assert.equal(detail.documentation.length, 4);
     assert.ok(detail.documentation.every(d => d.fileId > 0 && d.uploaderName));
     await request(`/api/files/${detail.documentation[0].fileId}`, { cookie: outsider.cookie, raw: true });
-    // Outsider cannot delete someone else's documentation; uploader can delete own.
+    // Outsider cannot delete; uploader can delete own; coordinator/BPH/admin can moderate.
     const ownDoc = added.documentation[0];
     await request(`/api/documentation/${ownDoc.id}`, { cookie: outsider.cookie, method: 'DELETE', status: 403 });
-    await request(`/api/documentation/${ownDoc.id}`, { cookie: pddMember.cookie, method: 'DELETE' });
-    // Manager can delete any documentation; superadmin too.
-    const afterDelete = (await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body;
-    assert.equal(afterDelete.documentation.length, 2);
-    await request(`/api/documentation/${afterDelete.documentation[0].id}`, { cookie: chair.cookie, method: 'DELETE' });
-    await request(`/api/documentation/${afterDelete.documentation[1].id}`, { cookie: admin.cookie, method: 'DELETE' });
+    await request(`/api/documentation/${ownDoc.id}`, { cookie: programMember.cookie, method: 'DELETE' });
+    let remaining = (await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation;
+    await request(`/api/documentation/${remaining[0].id}`, { cookie: programCoordinator.cookie, method: 'DELETE' });
+    remaining = (await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation;
+    await request(`/api/documentation/${remaining[0].id}`, { cookie: chair.cookie, method: 'DELETE' });
+    remaining = (await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation;
+    await request(`/api/documentation/${remaining[0].id}`, { cookie: admin.cookie, method: 'DELETE' });
     assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation.length, 0);
-    // Non-image rejected by signature check.
-    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: pdd.cookie, method: 'POST', body: form({}, [['photos', Buffer.from('not-an-image')]]), status: 400 });
-    // canDocument flag exposed correctly per role.
-    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: pdd.cookie })).body.canDocument, true);
+    // PDD can also document activities without a program; ordinary members cannot.
+    const generalEvent = await postEvent(chair);
+    await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 403 });
+    await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: pdd.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
+    await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
+    // Signature validation and permission flags follow the same scope.
+    await request(`/api/activities/${docEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({}, [['photos', Buffer.from('not-an-image')]]), status: 400 });
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: programMember.cookie })).body.canDocument, true);
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: programCoordinator.cookie })).body.canDocument, true);
     assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: outsider.cookie })).body.canDocument, false);
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: pdd.cookie })).body.canDocument, true);
+    assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.canDocument, true);
+    assert.equal((await request(`/api/activities/${generalEvent.id}`, { cookie: programMember.cookie })).body.canDocument, false);
+    assert.equal((await request(`/api/activities/${generalEvent.id}`, { cookie: pdd.cookie })).body.canDocument, true);
   });
   await t.test('SQLite survives app recreation without reseeding credentials or data', async () => {
     const original = readFileSync(credentialPath);
@@ -423,7 +514,7 @@ test('isolated real SQLite backend integration', async t => {
     await new Promise(resolve => server.once('listening', resolve)); base = `http://127.0.0.1:${server.address().port}`;
     assert.deepEqual(readFileSync(credentialPath), original);
     const persisted = (await request('/api/finance', { cookie: admin.cookie })).body; assert.equal(persisted.balance, 75000);
-    assert.ok((await request('/api/activities')).body.some(a => a.id === event.id));
+    assert.ok((await request('/api/activities', { cookie: admin.cookie })).body.some(a => a.id === event.id));
   });
   await t.test('login endpoint rate limits repeated failures with JSON errors', async () => {
     let limited = false;

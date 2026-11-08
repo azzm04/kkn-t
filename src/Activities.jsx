@@ -29,6 +29,7 @@ import {
   Button,
   ActionLink,
   Field,
+  FileDropzone,
   ErrorNotice,
   Success,
   Submit,
@@ -42,6 +43,7 @@ import {
   canCreate,
   localWIB,
   fromWIB,
+  PhotoViewer,
 } from "./lib";
 import { ActivityCards } from "./Public";
 
@@ -56,14 +58,14 @@ export function Activities() {
       `${a.title} ${a.location}`.toLowerCase().includes(search.toLowerCase()),
   );
   return (
-    <div className="wrap page-public">
+    <>
       <PageHead
         eyebrow="AGENDA & CATATAN"
         title="Ruang kegiatan."
         description="Temukan jadwal rapat, pelaksanaan program, dan catatan perjalanan tim."
       >
         {canCreate(user) && (
-          <ActionLink to="/kegiatan/baru">
+          <ActionLink to="/app/kegiatan/baru">
             <Plus size={18} /> Buat kegiatan
           </ActionLink>
         )}
@@ -106,7 +108,7 @@ export function Activities() {
           />
         )}
       </Resource>
-    </div>
+    </>
   );
 }
 const blankActivity = {
@@ -128,8 +130,8 @@ export function ActivityEditor() {
     people = useResource("/participants"),
     overview = useResource("/public/overview");
   return (
-    <div className="wrap page-public narrow">
-      <Link className="back-link" to={id ? `/kegiatan/${id}` : "/kegiatan"}>
+    <div className="narrow">
+      <Link className="back-link" to={id ? `/app/kegiatan/${id}` : "/app/kegiatan"}>
         <ArrowLeft size={17} /> Kembali ke kegiatan
       </Link>
       <PageHead
@@ -196,7 +198,7 @@ function ActivityForm({ activity, programs, people, divisions, peopleError }) {
           },
         },
       );
-      nav(`/kegiatan/${saved.id}`);
+      nav(`/app/kegiatan/${saved.id}`);
     });
   }
   return (
@@ -274,7 +276,14 @@ function ActivityForm({ activity, programs, people, divisions, peopleError }) {
       {form.targetType === "division" && (
         <Checks
           label="Pilih divisi"
-          options={divisions.map((v) => ({ value: v, label: v }))}
+          options={[
+            ...divisions.map((v) => ({ value: v, label: v })),
+            { value: "__bph__", label: "BPH" },
+            ...programs.map((program) => ({
+              value: `__coordinator_program__:${program.id}`,
+              label: `Koordinator · ${program.name}`,
+            })),
+          ]}
           value={form.targetIds}
           onChange={(v) => set("targetIds", v)}
         />
@@ -311,7 +320,7 @@ function ActivityForm({ activity, programs, people, divisions, peopleError }) {
       <div className="form-actions">
         <Link
           className="button secondary"
-          to={activity ? `/kegiatan/${activity.id}` : "/kegiatan"}
+          to={activity ? `/app/kegiatan/${activity.id}` : "/app/kegiatan"}
         >
           Batal
         </Link>
@@ -327,8 +336,8 @@ export function ActivityDetail() {
     { user } = useAuth(),
     r = useResource(`/activities/${id}`);
   return (
-    <div className="wrap page-public">
-      <Link className="back-link" to="/kegiatan">
+    <>
+      <Link className="back-link" to="/app/kegiatan">
         <ArrowLeft size={17} /> Semua kegiatan
       </Link>
       <Resource resource={r}>
@@ -336,7 +345,7 @@ export function ActivityDetail() {
           <ActivityContent activity={r.data} reload={r.reload} user={user} />
         )}
       </Resource>
-    </div>
+    </>
   );
 }
 function DeleteActivity({ activity: a, user }) {
@@ -374,7 +383,7 @@ function DeleteActivity({ activity: a, user }) {
                 onClick={() =>
                   s.run(async () => {
                     await api(`/activities/${a.id}`, { method: "DELETE" });
-                    navigate("/kegiatan");
+                    navigate("/app/kegiatan");
                   }, "Kegiatan dihapus.")
                 }
               >
@@ -397,6 +406,7 @@ function DocumentationSection({ activity: a, reload }) {
   const s = useSubmit();
   const docs = a.documentation || [];
   const inputRef = React.useRef(null);
+  const [fileNames, setFileNames] = useState([]);
   async function submit(e) {
     e.preventDefault();
     const el = e.currentTarget;
@@ -412,6 +422,7 @@ function DocumentationSection({ activity: a, reload }) {
         body: data,
       });
       el.reset();
+      setFileNames([]);
       reload();
     }, "Dokumentasi ditambahkan.");
     if (!ok) return;
@@ -432,17 +443,15 @@ function DocumentationSection({ activity: a, reload }) {
         <div className="doc-grid">
           {docs.map((d) => (
             <figure className="doc-item" key={d.id}>
-              <a
-                href={`/api/files/${d.fileId}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <img
-                  src={`/api/files/${d.fileId}`}
-                  alt={d.caption || `Dokumentasi oleh ${d.uploaderName}`}
-                  loading="lazy"
-                />
-              </a>
+              <PhotoViewer
+                className="doc-thumb"
+                src={`/api/files/${d.fileId}`}
+                alt={d.caption || `Dokumentasi oleh ${d.uploaderName}`}
+                title={d.caption || "Dokumentasi kegiatan"}
+                eyebrow="DOKUMENTASI"
+                buttonLabel="Lihat Foto"
+                thumbnail
+              />
               <figcaption>
                 {d.caption && <span className="doc-caption">{d.caption}</span>}
                 <small className="muted">
@@ -465,34 +474,38 @@ function DocumentationSection({ activity: a, reload }) {
         </div>
       ) : (
         <p className="prose muted">
-          Belum ada dokumentasi. Pengelola kegiatan dan Divisi PDD dapat
-          mengunggah foto kegiatan di sini.
+          Belum ada dokumentasi. Divisi PDD, anggota program terkait,
+          koordinator, BPH, dan superadmin dapat mengunggah foto kegiatan di sini.
         </p>
       )}
       {a.canDocument && (
         <form className="doc-form" onSubmit={submit}>
           <ErrorNotice message={s.error} />
           <Success message={s.success} />
-          <Field
+          <FileDropzone
             label="Tambah foto dokumentasi"
             hint="Format JPG atau PNG, maksimal 5 MB per foto. Bisa pilih beberapa sekaligus."
-          >
-            <input
-              ref={inputRef}
-              type="file"
-              name="photos"
-              accept="image/jpeg,image/png"
-              multiple
-              onChange={(e) => {
-                const tooBig = Array.from(e.target.files).find(
-                  (f) => f.size > 5 * 1024 * 1024,
-                );
-                e.target.setCustomValidity(
-                  tooBig ? "Setiap foto maksimal 5 MB." : "",
-                );
-              }}
-            />
-          </Field>
+            buttonLabel={fileNames.length ? "Ganti file" : "Pilih file"}
+            inputRef={inputRef}
+            name="photos"
+            accept="image/jpeg,image/png"
+            multiple
+            onChange={(e) => {
+              const files = Array.from(e.target.files);
+              const tooBig = files.find((f) => f.size > 5 * 1024 * 1024);
+              e.target.setCustomValidity(
+                tooBig ? "Setiap foto maksimal 5 MB." : "",
+              );
+              setFileNames(files.map((f) => f.name));
+            }}
+          />
+          {fileNames.length > 0 && (
+            <p className="file-dropzone-selected">
+              {fileNames.length === 1
+                ? fileNames[0]
+                : `${fileNames.length} foto dipilih: ${fileNames.join(", ")}`}
+            </p>
+          )}
           <Field label="Keterangan (opsional)">
             <input
               name="caption"
@@ -521,7 +534,7 @@ function ActivityContent({ activity: a, reload, user }) {
       >
         {a.canManage && (
           <>
-            <ActionLink to={`/kegiatan/${a.id}/edit`} variant="secondary">
+            <ActionLink to={`/app/kegiatan/${a.id}/edit`} variant="secondary">
               <Pencil size={17} /> Sunting
             </ActionLink>
             <DeleteActivity activity={a} user={user} />
@@ -576,7 +589,6 @@ function ActivityContent({ activity: a, reload, user }) {
                 "Belum ada catatan. Pengelola dapat melengkapinya setelah kegiatan berlangsung."}
             </p>
           </section>
-          {user && <DocumentationSection activity={a} reload={reload} />}
         </div>
         <div>
           {!user ? (
@@ -588,7 +600,7 @@ function ActivityContent({ activity: a, reload, user }) {
                 hanya terlihat oleh pihak yang berwenang.
               </p>
               <ActionLink
-                to={`/login?next=${encodeURIComponent(`/kegiatan/${a.id}`)}`}
+                to={`/login?next=${encodeURIComponent(`/app/kegiatan/${a.id}`)}`}
               >
                 Masuk untuk absensi
               </ActionLink>
@@ -604,6 +616,11 @@ function ActivityContent({ activity: a, reload, user }) {
           )}
         </div>
       </div>
+      {user && (
+        <div className="full-width-section">
+          <DocumentationSection activity={a} reload={reload} />
+        </div>
+      )}
       {user && (
         <section className="section compact-section">
           <div className="section-heading">
@@ -810,20 +827,14 @@ function ReviewCard({ row, canApprove, user, reload }) {
       <Status value={row.status} />
       {row.reason && <p className="prose">{row.reason}</p>}
       {row.photoId && (
-        <a
-          className="evidence-link"
-          href={`/api/files/${row.photoId}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <img
-            className="evidence-photo"
-            loading="lazy"
-            src={`/api/files/${row.photoId}`}
-            alt={`Bukti kehadiran ${row.userName}`}
-          />
-          <span>Lihat foto penuh ↗</span>
-        </a>
+        <PhotoViewer
+          src={`/api/files/${row.photoId}`}
+          title={row.userName}
+          eyebrow="BUKTI KEHADIRAN"
+          alt={`Bukti kehadiran ${row.userName}`}
+          className="evidence-thumb"
+          thumbnail
+        />
       )}
       {row.rejectionReason && (
         <p className="notice error">Alasan ditolak: {row.rejectionReason}</p>

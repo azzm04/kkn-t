@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>User Guide KKNT Pak Bima - BPH/Pengurus</title>
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+body {
+  font-family: 'Georgia', 'Times New Roman', serif;
+  color: #233D32;
+  margin: 0;
+  background: #F7F5EB;
+}
+.page {
+  width: 210mm;
+  min-height: 297mm;
+  padding: 16mm 14mm;
+  position: relative;
+  page-break-after: always;
+}
+.page:last-child { page-break-after: auto; }
+
+/* COVER */
+.cover {
+  background: linear-gradient(160deg, #173F35 0%, #1f5245 100%);
+  color: #F7F5EB;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 20mm;
+}
+.cover .brand {
+  font-family: Arial, sans-serif;
+  font-size: 11pt;
+  letter-spacing: 3px;
+  opacity: 0.85;
+  margin-bottom: 6mm;
+}
+.cover h1 {
+  font-size: 34pt;
+  margin: 0 0 4mm 0;
+  line-height: 1.15;
+}
+.cover .sub {
+  font-family: Arial, sans-serif;
+  font-size: 13pt;
+  opacity: 0.9;
+  margin-bottom: 14mm;
+}
+.role-tag {
+  display: inline-block;
+  background: #DCE6D7;
+  color: #173F35;
+  font-family: Arial, sans-serif;
+  font-weight: bold;
+  font-size: 10pt;
+  letter-spacing: 1.5px;
+  padding: 3mm 6mm;
+  border-radius: 2mm;
+  width: fit-content;
+  margin-bottom: 4mm;
+}
+.session-line {
+  font-family: Arial, sans-serif;
+  font-size: 10.5pt;
+  opacity: 0.85;
+  border-left: 2px solid #DCE6D7;
+  padding-left: 4mm;
+  margin-top: 2mm;
+}
+.toc {
+  margin-top: 16mm;
+  font-family: Arial, sans-serif;
+}
+.toc-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4mm;
+  padding: 2.5mm 0;
+  border-bottom: 1px solid rgba(247,245,235,0.2);
+  font-size: 11pt;
+}
+.toc-num {
+  background: #DCE6D7;
+  color: #173F35;
+  width: 7mm; height: 7mm;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: bold; font-size: 9pt;
+  flex-shrink: 0;
+}
+
+/* CONTENT PAGE HEADER */
+.role-banner {
+  background: #173F35;
+  color: #F7F5EB;
+  font-family: Arial, sans-serif;
+  font-size: 8.5pt;
+  letter-spacing: 2px;
+  text-align: center;
+  padding: 2mm 0;
+  margin: -16mm -14mm 6mm -14mm;
+  width: calc(100% + 28mm);
+}
+h2.section-title {
+  font-size: 19pt;
+  color: #173F35;
+  margin: 0 0 1mm 0;
+  border-bottom: 2.5px solid #173F35;
+  padding-bottom: 2mm;
+}
+.guide-session {
+  font-family: Arial, sans-serif;
+  font-size: 9.5pt;
+  color: #4a6b5c;
+  margin: 2mm 0 6mm 0;
+  font-style: italic;
+}
+.activity-label {
+  font-family: Arial, sans-serif;
+  font-size: 9pt;
+  font-weight: bold;
+  color: #fff;
+  background: #4a8068;
+  display: inline-block;
+  padding: 1.5mm 4mm;
+  border-radius: 8mm;
+  margin: 5mm 0 3mm 0;
+  letter-spacing: 0.5px;
+}
+p.lead {
+  font-family: Arial, sans-serif;
+  font-size: 10pt;
+  line-height: 1.55;
+  color: #2d4a3d;
+  margin: 2mm 0 4mm 0;
+}
+table.card-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 3mm 0 6mm 0;
+  font-family: Arial, sans-serif;
+  font-size: 9pt;
+}
+table.card-table th {
+  background: #DCE6D7;
+  color: #173F35;
+  text-align: left;
+  padding: 2.5mm 3mm;
+  border: 1px solid #c3d3bc;
+  font-size: 8.5pt;
+}
+table.card-table td {
+  padding: 2.5mm 3mm;
+  border: 1px solid #e0e2d5;
+  vertical-align: top;
+  line-height: 1.4;
+}
+table.card-table tr:nth-child(even) td { background: #fbfaf4; }
+.steps {
+  background: #fff;
+  border: 1px solid #DCE6D7;
+  border-left: 4px solid #4a8068;
+  border-radius: 1.5mm;
+  padding: 4mm 5mm;
+  margin: 3mm 0 6mm 0;
+  font-family: Arial, sans-serif;
+  font-size: 9.3pt;
+}
+.steps ol { margin: 0; padding-left: 5mm; }
+.steps li { margin-bottom: 1.8mm; line-height: 1.5; }
+.callout {
+  background: #eef3e9;
+  border: 1px dashed #8aab94;
+  border-radius: 1.5mm;
+  padding: 3.5mm 5mm;
+  margin: 3mm 0 6mm 0;
+  font-family: Arial, sans-serif;
+  font-size: 9pt;
+  line-height: 1.5;
+  color: #2d4a3d;
+}
+.callout strong { color: #173F35; }
+.two-col {
+  display: flex;
+  gap: 6mm;
+}
+.two-col > div { flex: 1; }
+.footer-note {
+  position: absolute;
+  bottom: 10mm;
+  left: 14mm;
+  right: 14mm;
+  font-family: Arial, sans-serif;
+  font-size: 7.5pt;
+  color: #8a9a8f;
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid #DCE6D7;
+  padding-top: 2mm;
+}
+.summary-table th { background: #173F35; color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- COVER -->
+<div class="page cover">
+  <div class="brand">KKNT PAK BIMA &middot; RUANG KOLABORASI</div>
+  <h1>User Guide<br>KKNT Pak Bima</h1>
+  <div class="sub">Portal pengabdian: absensi, program kerja, keuangan, dan kolaborasi tim</div>
+  <div class="role-tag">ROLE: BPH / PENGURUS</div>
+  <div class="session-line">Guide Session: Mengelola kegiatan, meninjau kehadiran anggota, dan memantau program kerja tim</div>
+  <div class="toc">
+    <div class="toc-item"><span class="toc-num">1</span> Masuk dan Ruang Kerja Pengurus</div>
+    <div class="toc-item"><span class="toc-num">2</span> Membuat dan Mengelola Kegiatan</div>
+    <div class="toc-item"><span class="toc-num">3</span> Meninjau Kehadiran Anggota</div>
+    <div class="toc-item"><span class="toc-num">4</span> Memantau Rekap Kehadiran Tim</div>
+    <div class="toc-item"><span class="toc-num">5</span> Dokumentasi, Keuangan, dan Pengaturan Akun</div>
+  </div>
+</div>
+
+<!-- PAGE 1: Masuk & Ruang Kerja -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <h2 class="section-title">Masuk dan Ruang Kerja Pengurus</h2>
+  <div class="guide-session">Guide Session: Login, sidebar ruang tim, dan navigasi utama</div>
+
+  <p class="lead">Panduan ini untuk Ketua KKN, Wakil Ketua, dan Sekretaris. Peran BPH memiliki akses mengelola kegiatan tim, meninjau kehadiran seluruh anggota, dan memantau rekap kehadiran &mdash; di luar kewenangan khusus Bendahara (keuangan) dan superadmin (kelola akun).</p>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Masuk ke ruang tim</div>
+  <div class="steps">
+    <ol>
+      <li>Buka halaman <strong>Masuk anggota</strong> dari beranda publik atau langsung ke <code>/login</code>.</li>
+      <li>Isi <strong>Username</strong> dan <strong>Kata sandi</strong> yang diberikan superadmin.</li>
+      <li>Jika status masih "kata sandi sementara", sistem otomatis mengarahkan ke halaman <strong>Pengaturan</strong> untuk ganti kata sandi sebelum melanjutkan.</li>
+    </ol>
+  </div>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Mengenal sidebar ruang tim</div>
+  <table class="card-table">
+    <tr><th>Menu</th><th>Fungsi</th></tr>
+    <tr><td>Ringkasan</td><td>Dashboard pribadi: jumlah kiriman kehadiran, status review, dan agenda terbaru tim.</td></tr>
+    <tr><td>Kegiatan</td><td>Daftar seluruh rapat dan program kerja; BPH dapat membuat kegiatan baru.</td></tr>
+    <tr><td>Kehadiran saya</td><td>Riwayat kehadiran pribadi BPH sebagai anggota (hadir/izin/sakit dan status review).</td></tr>
+    <tr><td>Keuangan</td><td>Buku keuangan tim &mdash; BPH dapat melihat, hanya Bendahara dan superadmin yang mengelola.</td></tr>
+    <tr><td>Program kerja</td><td>Struktur proker dan koordinator masing-masing program.</td></tr>
+    <tr><td>Rekap kehadiran <em>(khusus BPH)</em></td><td>Laporan konsistensi kehadiran seluruh anggota tim.</td></tr>
+    <tr><td>Pengaturan</td><td>Ganti kata sandi pribadi; sesi di perangkat lain otomatis keluar setelah ganti.</td></tr>
+  </table>
+
+  <div class="callout"><strong>Catatan peran.</strong> Menu <em>Anggota &amp; akses</em> dan <em>Log audit</em> hanya muncul untuk superadmin. BPH tidak dapat membuat/menghapus akun &mdash; hubungi superadmin untuk kebutuhan tersebut.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; BPH/Pengurus</span><span>1</span></div>
+</div>
+
+<!-- PAGE 2: Kelola Kegiatan -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <h2 class="section-title">Membuat dan Mengelola Kegiatan</h2>
+  <div class="guide-session">Guide Session: Membuat kegiatan baru, mengatur sasaran peserta, dan menyunting agenda</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Membuat kegiatan baru</div>
+  <div class="steps">
+    <ol>
+      <li>Dari menu <strong>Kegiatan</strong>, klik <strong>Buat kegiatan</strong>.</li>
+      <li>Isi nama kegiatan, jenis (<em>Rapat</em> atau <em>Program kerja</em>), lokasi, serta waktu mulai dan selesai (dalam WIB).</li>
+      <li>Jika jenis <em>Program kerja</em>, pilih program kerja terkait pada field program.</li>
+      <li>Tentukan <strong>Sasaran peserta</strong>: Seluruh anggota, Divisi tertentu, Anggota program tertentu, atau Pilih anggota manual.</li>
+      <li>Klik <strong>Terbitkan kegiatan</strong>. Catatan/notulensi bisa dilengkapi belakangan, bersifat publik.</li>
+    </ol>
+  </div>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Menyunting atau menghapus kegiatan</div>
+  <table class="card-table">
+    <tr><th>Tindakan</th><th>Siapa yang bisa</th><th>Catatan</th></tr>
+    <tr><td>Sunting kegiatan</td><td>Pembuat kegiatan, BPH, atau superadmin</td><td>Tombol Sunting tersedia di halaman detail kegiatan.</td></tr>
+    <tr><td>Hapus kegiatan</td><td>Sama seperti di atas</td><td>Permanen &mdash; ikut menghapus seluruh data absensi &amp; bukti terkait. Dikonfirmasi lewat dialog peringatan.</td></tr>
+    <tr><td>Tambah dokumentasi foto</td><td>Pengelola kegiatan &amp; Divisi PDD</td><td>JPG/PNG, maksimal 5 MB per foto, boleh banyak sekaligus.</td></tr>
+  </table>
+
+  <div class="callout"><strong>Penting soal sasaran peserta.</strong> Hanya peserta yang memenuhi sasaran yang dapat mengirim kehadiran untuk kegiatan itu. Salah memilih sasaran (misal pilih "Divisi tertentu" tapi lupa pilih divisinya) membuat kegiatan terlihat kosong walau sudah dipublikasikan.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; BPH/Pengurus</span><span>2</span></div>
+</div>
+
+<!-- PAGE 3: Review Kehadiran -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <h2 class="section-title">Meninjau Kehadiran Anggota</h2>
+  <div class="guide-session">Guide Session: Membaca kiriman kehadiran dan memutuskan status review</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Membaca kiriman kehadiran</div>
+  <p class="lead">Buka halaman detail kegiatan &rarr; bagian <strong>Kehadiran peserta</strong>. Setiap kiriman menunjukkan nama, jenis (Hadir/Izin/Sakit), foto bukti (bila ada), dan alasan (untuk Izin/Sakit, wajib diisi).</p>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Menyetujui atau menolak</div>
+  <div class="steps">
+    <ol>
+      <li>Pada kartu kiriman yang berstatus <strong>Menunggu review</strong>, pilih keputusan: <strong>Setujui</strong> atau <strong>Tolak</strong>.</li>
+      <li>Jika menolak, alasan penolakan <strong>wajib diisi</strong> &mdash; akan tampil ke anggota agar bisa kirim ulang.</li>
+      <li>Anggota yang kirimannya ditolak dapat mengirim ulang; kiriman yang sudah disetujui/menunggu tidak bisa dikirim duplikat.</li>
+    </ol>
+  </div>
+
+  <table class="card-table">
+    <tr><th>Status review</th><th>Artinya</th></tr>
+    <tr><td>Menunggu review</td><td>Belum diputuskan BPH/pengelola kegiatan.</td></tr>
+    <tr><td>Disetujui</td><td>Kehadiran sah dan masuk hitungan rekap.</td></tr>
+    <tr><td>Ditolak</td><td>Tidak dihitung; anggota bisa kirim ulang dengan perbaikan.</td></tr>
+  </table>
+
+  <div class="callout"><strong>Aturan self-review.</strong> BPH tidak bisa menyetujui kiriman kehadirannya sendiri secara normal &mdash; hanya superadmin yang dapat melakukan override dengan alasan wajib tercatat di audit.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; BPH/Pengurus</span><span>3</span></div>
+</div>
+
+<!-- PAGE 4: Rekap Kehadiran -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <h2 class="section-title">Memantau Rekap Kehadiran Tim</h2>
+  <div class="guide-session">Guide Session: Membaca halaman Rekap kehadiran (khusus BPH &amp; superadmin)</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Membaca kartu ringkasan</div>
+  <table class="card-table summary-table">
+    <tr><th>Kartu</th><th>Artinya</th></tr>
+    <tr><td>Anggota tampil</td><td>Jumlah anggota yang cocok dengan filter aktif.</td></tr>
+    <tr><td>Rata-rata hadir</td><td>Persentase rata-rata kehadiran dari anggota yang tampil.</td></tr>
+    <tr><td>Minimal 80%</td><td>Jumlah anggota dengan kehadiran sehat (&ge;80%).</td></tr>
+    <tr><td>Perlu perhatian</td><td>Jumlah anggota dengan kehadiran rendah (&lt;60%) &mdash; prioritas ditindaklanjuti.</td></tr>
+  </table>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Menyaring data</div>
+  <div class="steps">
+    <ol>
+      <li>Gunakan filter <strong>Cari anggota</strong>, <strong>Divisi</strong>, <strong>Jenis kegiatan</strong>, dan rentang tanggal untuk menyempitkan data.</li>
+      <li>Klik nama anggota (baris) untuk membuka <strong>riwayat kegiatan</strong> lengkap &mdash; kegiatan wajib, yang sudah dinilai, dan statusnya masing-masing.</li>
+      <li>Gunakan <strong>Export Excel</strong> untuk menyimpan rekap sesuai filter yang aktif.</li>
+    </ol>
+  </div>
+
+  <div class="callout"><strong>Yang dihitung "dinilai".</strong> Hanya status final (hadir/izin/sakit/alpa) yang mempengaruhi persentase. Kiriman <em>menunggu review</em> dan kegiatan dengan <em>deadline terbuka</em> tidak menurunkan nilai seseorang &mdash; jangan menilai kinerja sebelum semua kiriman diputuskan.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; BPH/Pengurus</span><span>4</span></div>
+</div>
+
+<!-- PAGE 5: Dokumentasi, Keuangan, Pengaturan -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <h2 class="section-title">Dokumentasi, Keuangan, dan Pengaturan Akun</h2>
+  <div class="guide-session">Guide Session: Fitur pendukung yang relevan untuk BPH</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Buku keuangan (lihat saja)</div>
+  <p class="lead">BPH dapat membuka menu <strong>Keuangan</strong> untuk melihat saldo, riwayat transaksi, dan riwayat perubahan (audit keuangan). Mencatat transaksi baru hanya bisa dilakukan oleh Bendahara dan superadmin.</p>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Dokumentasi kegiatan</div>
+  <p class="lead">Di halaman detail kegiatan, BPH dapat mengunggah foto dokumentasi (JPG/PNG, maksimal 5 MB per foto). Foto dapat dihapus oleh pengunggah atau pengelola kegiatan yang berwenang.</p>
+
+  <div class="activity-label">AKTIVITAS 3 &gt; Mengatur kata sandi pribadi</div>
+  <div class="steps">
+    <ol>
+      <li>Buka menu <strong>Pengaturan</strong>.</li>
+      <li>Isi kata sandi saat ini, kata sandi baru (minimal 12 karakter), dan konfirmasi.</li>
+      <li>Setelah berhasil, sesi di perangkat lain otomatis keluar &mdash; login ulang diperlukan di perangkat tersebut.</li>
+    </ol>
+  </div>
+
+  <div class="callout"><strong>Ringkasan peran BPH.</strong> Kelola kegiatan &amp; sasaran peserta &bull; Review kehadiran anggota &bull; Pantau rekap kehadiran tim &bull; Lihat (tidak mengelola) keuangan &bull; Tidak bisa kelola akun/pengguna &mdash; itu wewenang superadmin.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; BPH/Pengurus</span><span>5</span></div>
+</div>
+
+</body>
+</html>

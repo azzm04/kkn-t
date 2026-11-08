@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>User Guide KKNT Pak Bima - BPH (Visual)</title>
+<style>
+@page { size: A4 landscape; margin: 0; }
+* { box-sizing: border-box; }
+body { font-family: 'Georgia','Times New Roman',serif; color:#233D32; margin:0; background:#F7F5EB; }
+.page { width: 297mm; height: 210mm; padding: 10mm 12mm; position: relative; page-break-after: always; display:flex; flex-direction:column; }
+.page:last-child { page-break-after: auto; }
+
+.role-banner { background:#173F35; color:#F7F5EB; font-family: Arial, sans-serif; font-size:8pt; letter-spacing:2px; text-align:center; padding:1.5mm 0; margin:-10mm -12mm 4mm -12mm; width: calc(100% + 24mm); flex-shrink:0; }
+.title-row { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:1mm; flex-shrink:0; }
+h2.section-title { font-size:16pt; color:#173F35; margin:0; }
+.breadcrumb { font-family: Arial, sans-serif; font-size:8.5pt; color:#4a6b5c; }
+.guide-session { font-family: Arial, sans-serif; font-size:8.5pt; color:#4a6b5c; margin:0 0 3mm 0; font-style:italic; }
+
+.main-row { display:flex; gap:6mm; flex:1; min-height:0; }
+.left-col { width: 40%; display:flex; flex-direction:column; }
+.right-col { width: 60%; display:flex; align-items:center; justify-content:center; background:#fff; border:1px solid #DCE6D7; border-radius:2mm; padding:3mm; overflow:hidden; }
+.right-col img { max-width:100%; max-height:100%; object-fit:contain; border-radius:1.5mm; box-shadow:0 1px 4px rgba(0,0,0,0.12); }
+
+.steps-title { font-family:Arial, sans-serif; font-size:9pt; font-weight:bold; color:#fff; background:#4a8068; display:inline-block; padding:1.2mm 3.5mm; border-radius:7mm; margin-bottom:2.5mm; letter-spacing:0.3px; }
+.step-item { display:flex; gap:2.5mm; margin-bottom:2.8mm; font-family: Arial, sans-serif; font-size:8.8pt; line-height:1.4; }
+.step-num { background:#b22222; color:#fff; font-weight:bold; width:5.5mm; height:5.5mm; min-width:5.5mm; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:8pt; flex-shrink:0; }
+.step-text strong { color:#173F35; }
+.callout-sm { background:#fff6e0; border:1px solid #e0c35a; border-radius:1.5mm; padding:2.5mm 3.5mm; margin-top:auto; font-family:Arial, sans-serif; font-size:8pt; line-height:1.4; color:#6b5414; }
+.callout-sm strong { color:#8a6d1a; }
+.footer-note { font-family: Arial, sans-serif; font-size:7pt; color:#8a9a8f; display:flex; justify-content:space-between; border-top:1px solid #DCE6D7; padding-top:1.5mm; margin-top:2mm; flex-shrink:0; }
+
+.cover { background: linear-gradient(160deg, #173F35 0%, #1f5245 100%); color:#F7F5EB; display:flex; flex-direction:column; justify-content:center; padding:0 25mm; }
+.cover .brand { font-family: Arial, sans-serif; font-size:10pt; letter-spacing:3px; opacity:0.85; margin-bottom:5mm; }
+.cover h1 { font-size:30pt; margin:0 0 3mm 0; line-height:1.15; }
+.cover .sub { font-family: Arial, sans-serif; font-size:12pt; opacity:0.9; margin-bottom:8mm; }
+.role-tag { display:inline-block; background:#DCE6D7; color:#173F35; font-family: Arial, sans-serif; font-weight:bold; font-size:9pt; letter-spacing:1.5px; padding:2.5mm 5mm; border-radius:2mm; width:fit-content; margin-bottom:4mm; }
+.session-line { font-family: Arial, sans-serif; font-size:9.5pt; opacity:0.85; border-left:2px solid #DCE6D7; padding-left:4mm; }
+.toc { margin-top:10mm; font-family: Arial, sans-serif; column-count:2; column-gap:10mm; }
+.toc-item { display:flex; align-items:baseline; gap:3mm; padding:1.8mm 0; border-bottom:1px solid rgba(247,245,235,0.2); font-size:9.5pt; break-inside:avoid; -webkit-column-break-inside:avoid; }
+.toc-num { background:#DCE6D7; color:#173F35; width:6mm; height:6mm; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:8pt; flex-shrink:0; }
+</style>
+</head>
+<body>
+
+<!-- COVER -->
+<div class="page cover">
+  <div class="brand">SULING KARYA &middot; RUANG KOLABORASI</div>
+  <h1>User Guide Visual<br>Suling Karya</h1>
+  <div class="sub">Langkah bergambar dengan penanda nomor pada setiap elemen layar</div>
+  <div class="role-tag">ROLE: BPH / PENGURUS</div>
+  <div class="session-line">Guide Session: Seluruh menu Ruang Tim &mdash; dengan tangkapan layar asli aplikasi</div>
+  <div class="toc">
+    <div class="toc-item"><span class="toc-num">1</span> Masuk ke Suling Karya</div>
+    <div class="toc-item"><span class="toc-num">2</span> Ringkasan (Dashboard)</div>
+    <div class="toc-item"><span class="toc-num">3</span> Membuat Kegiatan Baru</div>
+    <div class="toc-item"><span class="toc-num">4</span> Meninjau Kehadiran Anggota</div>
+    <div class="toc-item"><span class="toc-num">5</span> Kehadiran Saya</div>
+    <div class="toc-item"><span class="toc-num">6</span> Keuangan (Buku Keuangan)</div>
+    <div class="toc-item"><span class="toc-num">7</span> Program Kerja</div>
+    <div class="toc-item"><span class="toc-num">8</span> Rekap Kehadiran</div>
+  </div>
+</div>
+
+<!-- PAGE 1: LOGIN -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Masuk ke KKNT Pak Bima</h2>
+    <span class="breadcrumb">Aktivitas 1 &gt; Role User: BPH masuk ke dalam aplikasi</span>
+  </div>
+  <div class="guide-session">Guide Session: Tahapan login dan letak setiap field pada form</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">TAHAPAN MASUK</div>
+      <div class="step-item"><span class="step-num">&bull;</span><span class="step-text">Buka browser, kunjungi <strong>https://sulingkarya.site</strong> lalu klik <strong>Masuk anggota</strong>.</span></div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Isi kolom <strong>Username</strong> sesuai yang diberikan superadmin (contoh: hany.ramadhani).</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Isi kolom <strong>Kata sandi</strong>. Klik ikon mata untuk menampilkan/menyembunyikan ketikan.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Klik tombol <strong>Masuk sebagai tim</strong> untuk masuk ke ruang kerja.</span></div>
+      <div class="callout-sm"><strong>Perhatian.</strong> Jika ini login pertama kali dengan kata sandi sementara, sistem otomatis mengarahkan ke halaman Pengaturan untuk ganti kata sandi sebelum melanjutkan.</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/login-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>1</span></div>
+</div>
+
+<!-- PAGE 2: RINGKASAN -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Ringkasan (Dashboard)</h2>
+    <span class="breadcrumb">Aktivitas 2 &gt; Role User: BPH melihat ringkasan ruang tim</span>
+  </div>
+  <div class="guide-session">Guide Session: Ringkasan statistik pribadi dan navigasi cepat ke menu lain</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">YANG TAMPIL DI RINGKASAN</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Sapaan nama dan banner motivasi &mdash; tombol <strong>Lihat kehadiran saya</strong> langsung ke halaman Kehadiran saya.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text"><strong>Kiriman saya</strong>: total kiriman kehadiran yang pernah diajukan.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text"><strong>Menunggu review</strong>: kiriman kehadiran milik Anda yang masih berstatus pending.</span></div>
+      <div class="step-item"><span class="step-num">4</span><span class="step-text"><strong>Hadir disetujui</strong>: jumlah kehadiran dengan status "hadir" yang sudah disetujui.</span></div>
+      <div class="step-item"><span class="step-num">5</span><span class="step-text"><strong>Agenda bersama</strong>: 4 kegiatan terbaru yang dipublikasikan. Tombol <strong>Buat kegiatan</strong> tersedia di sini juga.</span></div>
+      <div class="step-item"><span class="step-num">6</span><span class="step-text">Pintasan cepat ke <strong>Program kerja</strong> dan <strong>Keuangan terbuka</strong> di bagian bawah halaman.</span></div>
+      <div class="callout-sm"><strong>Catatan.</strong> Ringkasan ini personal &mdash; angka kiriman/kehadiran yang tampil adalah milik akun yang sedang login, bukan agregat seluruh tim.</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/ringkasan-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>2</span></div>
+</div>
+
+<!-- PAGE 3: BUAT KEGIATAN -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Membuat Kegiatan Baru</h2>
+    <span class="breadcrumb">Aktivitas 3 &gt; Role User: BPH membuat agenda tim</span>
+  </div>
+  <div class="guide-session">Guide Session: Mengisi form "Rencanakan langkah" dari atas ke bawah</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">TAHAPAN MEMBUAT KEGIATAN</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Isi <strong>Nama kegiatan</strong>.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Pilih <strong>Jenis kegiatan</strong>: Rapat atau Program kerja.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Jika Program kerja, pilih <strong>Program kerja</strong> terkait.</span></div>
+      <div class="step-item"><span class="step-num">4</span><span class="step-text">Isi <strong>Lokasi</strong> kegiatan.</span></div>
+      <div class="step-item"><span class="step-num">5</span><span class="step-text">Atur <strong>Mulai (WIB)</strong>.</span></div>
+      <div class="step-item"><span class="step-num">6</span><span class="step-text">Atur <strong>Selesai (WIB)</strong>.</span></div>
+      <div class="step-item"><span class="step-num">7</span><span class="step-text">Pilih <strong>Sasaran peserta</strong>: siapa yang wajib mengisi kehadiran.</span></div>
+      <div class="step-item"><span class="step-num">8</span><span class="step-text">Isi <strong>Catatan/notulensi</strong> (boleh dikosongkan, dilengkapi nanti).</span></div>
+      <div class="step-item"><span class="step-num">9</span><span class="step-text">Klik <strong>Terbitkan kegiatan</strong>.</span></div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/buat-kegiatan-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>3</span></div>
+</div>
+
+<!-- PAGE 4: REVIEW KEHADIRAN -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Meninjau Kehadiran Anggota</h2>
+    <span class="breadcrumb">Aktivitas 4 &gt; Role User: BPH menyetujui/menolak kiriman kehadiran</span>
+  </div>
+  <div class="guide-session">Guide Session: Kartu review pada halaman detail kegiatan</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">TAHAPAN REVIEW KEHADIRAN</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Buka halaman detail kegiatan, cari kartu kiriman kehadiran anggota yang berstatus <strong>Menunggu review</strong>. Pilih <strong>Keputusan review</strong>: Setujui atau Tolak.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Isi <strong>Alasan</strong> &mdash; wajib diisi jika memilih Tolak, opsional jika Setujui.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Klik <strong>Simpan review</strong> untuk menyimpan keputusan.</span></div>
+      <div class="callout-sm"><strong>Perhatian.</strong> Anggota yang kirimannya ditolak dapat mengirim ulang dengan perbaikan. BPH tidak dapat menyetujui kiriman kehadirannya sendiri.</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/review-kehadiran-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>4</span></div>
+</div>
+
+<!-- PAGE 5: KEHADIRAN SAYA -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Kehadiran Saya</h2>
+    <span class="breadcrumb">Aktivitas 5 &gt; Role User: BPH mengisi &amp; memantau kehadiran sendiri</span>
+  </div>
+  <div class="guide-session">Guide Session: Mengirim dan memantau status kehadiran pribadi</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">YANG BISA DILAKUKAN</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Filter kiriman berdasarkan <strong>Status review</strong>: Semua, Menunggu review, Disetujui, Ditolak.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Klik <strong>Cari kegiatan</strong> untuk membuka daftar kegiatan dan mengisi kehadiran (hadir/izin/sakit) lengkap dengan foto bukti.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Setiap kartu menampilkan jenis kehadiran, status review, waktu kirim, dan alasan penolakan (jika ditolak).</span></div>
+      <div class="step-item"><span class="step-num">4</span><span class="step-text">Klik <strong>Detail</strong> pada kartu untuk membuka halaman kegiatan terkait.</span></div>
+      <div class="step-item"><span class="step-num">5</span><span class="step-text">Tombol export (Excel/PDF) di pojok kanan atas untuk mengunduh riwayat kehadiran pribadi.</span></div>
+      <div class="callout-sm"><strong>Catatan.</strong> Kiriman yang ditolak dapat dikirim ulang dengan perbaikan melalui halaman detail kegiatan yang sama.</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/kehadiran-saya-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>5</span></div>
+</div>
+
+<!-- PAGE 6: KEUANGAN -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Keuangan (Buku Keuangan)</h2>
+    <span class="breadcrumb">Aktivitas 6 &gt; Role User: BPH memantau transparansi dana tim</span>
+  </div>
+  <div class="guide-session">Guide Session: Membaca saldo, riwayat transaksi, dan mengunduh laporan</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">YANG TAMPIL DI KEUANGAN</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text"><strong>Saldo saat ini, total pemasukan, total pengeluaran</strong> &mdash; dihitung otomatis dari seluruh transaksi tercatat.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Tombol export <strong>Excel</strong> dan <strong>PDF</strong> untuk mengunduh laporan keuangan, bisa difilter per program kerja.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Cari transaksi lewat kolom pencarian, atau filter berdasarkan <strong>program</strong> dan <strong>jenis</strong> (pemasukan/pengeluaran).</span></div>
+      <div class="step-item"><span class="step-num">4</span><span class="step-text">Setiap kartu transaksi menampilkan judul, kategori, program terkait, catatan, bukti/lampiran, dan siapa yang mencatat.</span></div>
+      <div class="callout-sm"><strong>Perhatian.</strong> BPH biasa hanya dapat <em>melihat</em> buku keuangan. Hanya role Bendahara dan superadmin yang dapat mencatat/menyunting transaksi (tombol "Catat transaksi" hanya tampil untuk mereka).</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/keuangan-ringkasan-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>6</span></div>
+</div>
+
+<!-- PAGE 7: PROGRAM KERJA -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Program Kerja</h2>
+    <span class="breadcrumb">Aktivitas 7 &gt; Role User: BPH melihat daftar program &amp; koordinator</span>
+  </div>
+  <div class="guide-session">Guide Session: Menelusuri program kerja, koordinator, dan anggota tim</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">YANG BISA DILIHAT</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Daftar seluruh <strong>program kerja</strong> yang berjalan, lengkap dengan nama dan deskripsi singkat.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Nama <strong>koordinator program</strong> dan jumlah anggota yang tergabung di setiap program.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Klik kartu program untuk membuka rincian &mdash; termasuk daftar nama anggota yang terlibat.</span></div>
+      <div class="callout-sm"><strong>Catatan.</strong> Halaman ini sama seperti yang dilihat publik di beranda &mdash; informasi program kerja memang bersifat terbuka, bukan rahasia tim.</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/program-kerja-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>7</span></div>
+</div>
+
+<!-- PAGE 8: REKAP KEHADIRAN -->
+<div class="page">
+  <div class="role-banner">ROLE USER : BPH / PENGURUS</div>
+  <div class="title-row">
+    <h2 class="section-title">Rekap Kehadiran</h2>
+    <span class="breadcrumb">Aktivitas 8 &gt; Role User: BPH memonitor kehadiran seluruh anggota</span>
+  </div>
+  <div class="guide-session">Guide Session: Filter, lihat progres per anggota, dan export rekap</div>
+  <div class="main-row">
+    <div class="left-col">
+      <div class="steps-title">TAHAPAN MEMAKAI REKAP</div>
+      <div class="step-item"><span class="step-num">1</span><span class="step-text">Lihat ringkasan atas: <strong>anggota tampil, rata-rata hadir, minimal 80%, perlu perhatian</strong>.</span></div>
+      <div class="step-item"><span class="step-num">2</span><span class="step-text">Gunakan filter <strong>nama/username, divisi, jenis kegiatan, rentang tanggal</strong> untuk menyaring data.</span></div>
+      <div class="step-item"><span class="step-num">3</span><span class="step-text">Klik nama anggota untuk membuka rincian riwayat kehadirannya per kegiatan.</span></div>
+      <div class="step-item"><span class="step-num">4</span><span class="step-text">Klik <strong>Export Excel</strong> di pojok kanan atas untuk mengunduh rekap lengkap seluruh anggota.</span></div>
+      <div class="callout-sm"><strong>Catatan.</strong> Persentase kehadiran hanya menghitung status final (hadir/izin/sakit/alpa) &mdash; kiriman yang masih "menunggu review" atau kegiatan yang deadline-nya belum lewat tidak menurunkan nilai.</div>
+    </div>
+    <div class="right-col">
+      <img src="screenshots/annotated/rekap-kehadiran-annotated.png">
+    </div>
+  </div>
+  <div class="footer-note"><span>User Guide Visual Suling Karya &mdash; BPH/Pengurus</span><span>8</span></div>
+</div>
+
+</body>
+</html>
