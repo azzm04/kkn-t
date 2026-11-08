@@ -17,24 +17,34 @@ const form = (fields, files = []) => {
   return body;
 };
 // Fake Google Drive in-memory: tidak ada network call nyata di test, tapi tetap
-// menjalankan kontrak yang sama (folder per kegiatan, upload, stream, delete).
+// menjalankan kontrak yang sama (folder per kegiatan, upload, stream, delete,
+// termasuk auto-hapus folder yang jadi kosong setelah foto terakhirnya dihapus).
 function createFakeDrive() {
   const files = new Map();
+  const folders = new Set(); // folderId yang masih ada (belum ikut terhapus)
   let nextId = 1;
   return {
     enabled: true,
     files,
+    folders,
     async uploadFile({ activityId, folderName, name, mime, buffer }) {
       const fileId = `fake-${nextId++}`;
-      files.set(fileId, { activityId, folderName, name, mime, buffer });
-      return { fileId, folderId: `folder-${activityId}` };
+      const folderId = `folder-${activityId}`;
+      files.set(fileId, { activityId, folderId, folderName, name, mime, buffer });
+      folders.add(folderId);
+      return { fileId, folderId };
     },
     async streamFile(fileId, res) {
       const file = files.get(fileId);
       if (!file) throw new Error('not found');
       res.end(file.buffer);
     },
-    async deleteFile(fileId) { files.delete(fileId); },
+    async deleteFile(fileId) { files.delete(fileId); folders.delete(fileId); },
+    async deleteFileAndEmptyFolder(fileId, folderId) {
+      files.delete(fileId);
+      const stillHasFiles = [...files.values()].some(f => f.folderId === folderId);
+      if (!stillHasFiles) folders.delete(folderId);
+    },
   };
 }
 
@@ -524,6 +534,8 @@ test('isolated real SQLite backend integration', async t => {
     const videoDoc = videoAdded.documentation.find(d => d.mime === 'video/mp4');
     assert.ok(videoDoc, 'video MP4 harus diterima dan dideteksi mime-nya');
     await request(`/api/documentation/${videoDoc.id}`, { cookie: chair.cookie, method: 'DELETE' });
+    // Folder kegiatan masih punya 4 foto lain, jadi TIDAK ikut terhapus hanya karena 1 video dihapus.
+    assert.ok(drive.folders.has(`folder-${docEvent.id}`), 'folder tidak boleh terhapus kalau masih ada foto lain');
     // Any authenticated member sees documentation and can fetch files.
     const detail = (await request(`/api/activities/${docEvent.id}`, { cookie: outsider.cookie })).body;
     assert.equal(detail.documentation.length, 4);
@@ -545,6 +557,9 @@ test('isolated real SQLite backend integration', async t => {
     assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation.length, 0);
     // Penghapusan dokumentasi juga menghapus file-nya dari Drive, bukan hanya metadata.
     assert.equal(drive.files.size, 0);
+    // Folder kegiatan yang jadi kosong setelah foto terakhirnya dihapus juga ikut terhapus
+    // (bukan ditinggal nganggur kosong di Drive).
+    assert.ok(!drive.folders.has(`folder-${docEvent.id}`), 'folder kosong harus ikut terhapus');
     // PDD can also document activities without a program; ordinary members cannot.
     const generalEvent = await postEvent(chair);
     await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 403 });

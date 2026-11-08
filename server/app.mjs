@@ -343,16 +343,21 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const attendanceRows = db.prepare('SELECT id,data FROM attendance WHERE activityId=?').all(target.id).map(unpack);
     // Deleting an activity that already has attendance records erases kehadiran — restrict to superadmin.
     if (attendanceRows.length && req.user.role !== 'superadmin') fail(409, 'Kegiatan sudah memiliki data absensi. Minta superadmin untuk menghapus.');
-    const docDriveFileIds = db.prepare('SELECT driveFileId FROM documentation WHERE activityId=?').all(target.id).map(r => r.driveFileId);
+    const docFiles = db.prepare('SELECT driveFileId,driveFolderId FROM documentation WHERE activityId=?').all(target.id);
     atomic(() => {
       const ids = attendanceRows.map(row => row.id);
       if (ids.length) db.prepare(`DELETE FROM files WHERE kind='attendance' AND entityId IN (${ids.map(() => '?').join(',')})`).run(...ids);
       db.prepare('DELETE FROM attendance WHERE activityId=?').run(target.id);
       db.prepare('DELETE FROM documentation WHERE activityId=?').run(target.id);
       db.prepare('DELETE FROM activities WHERE id=?').run(target.id);
-      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length, removedDocumentation: docDriveFileIds.length });
+      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length, removedDocumentation: docFiles.length });
     });
-    if (drive.enabled) await Promise.all(docDriveFileIds.map(id => drive.deleteFile(id)));
+    if (drive.enabled) {
+      // Kegiatan sudah dihapus seluruhnya — folder dokumentasinya ikut dihapus,
+      // tidak perlu cek kosong seperti pada hapus satu foto saja.
+      await Promise.all(docFiles.map(f => drive.deleteFile(f.driveFileId)));
+      await Promise.all([...new Set(docFiles.map(f => f.driveFolderId))].map(id => drive.deleteFile(id)));
+    }
     res.json({ ok: true });
   });
 
@@ -469,7 +474,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       await Promise.all(uploaded.map(u => drive.deleteFile(u.fileId)));
       fail(502, 'Gagal mengunggah ke Google Drive. Coba lagi sebentar.');
     }
-    const created = atomic(() => uploaded.map(u => Number(db.prepare('INSERT INTO documentation(activityId,driveFileId,name,mime,size,data) VALUES (?,?,?,?,?,?)').run(a.id, u.fileId, u.name, u.mime, u.bytes.length, JSON.stringify({ uploaderId: req.user.id, uploaderName: req.user.name, caption, createdAt: now() })).lastInsertRowid)));
+    const created = atomic(() => uploaded.map(u => Number(db.prepare('INSERT INTO documentation(activityId,driveFileId,driveFolderId,name,mime,size,data) VALUES (?,?,?,?,?,?,?)').run(a.id, u.fileId, u.folderId, u.name, u.mime, u.bytes.length, JSON.stringify({ uploaderId: req.user.id, uploaderName: req.user.name, caption, createdAt: now() })).lastInsertRowid)));
     audit(req.user.id, 'documentation.add', 'activity', a.id, { count: created.length });
     res.status(201).json({ added: created.length, documentation: documentationRows(a.id) });
   });
@@ -484,13 +489,15 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     try { await drive.streamFile(row.driveFileId, res); } catch { if (!res.headersSent) fail(502, 'Gagal mengambil berkas dari Google Drive.'); else res.end(); }
   });
   app.delete('/api/documentation/:id', auth, changedPassword, async (req, res) => {
-    const row = db.prepare('SELECT id,data,driveFileId,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
+    const row = db.prepare('SELECT id,data,driveFileId,driveFolderId,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
     const data = JSON.parse(row.data);
     const a = activity(row.activityId);
     if (!(req.user.role === 'superadmin' || data.uploaderId === req.user.id || manageActivity(req.user, a))) fail(403, 'Tidak berhak menghapus dokumentasi ini.');
     db.prepare('DELETE FROM documentation WHERE id=?').run(row.id);
     audit(req.user.id, 'documentation.delete', 'activity', Number(row.activityId), { documentationId: Number(row.id) });
-    if (drive.enabled) await drive.deleteFile(row.driveFileId);
+    // Hapus foto dari Drive, dan kalau itu foto terakhir di folder kegiatan ini,
+    // folder yang jadi kosong ikut dihapus juga (tidak ditinggal nganggur).
+    if (drive.enabled) await drive.deleteFileAndEmptyFolder(row.driveFileId, row.driveFolderId, Number(row.activityId));
     res.json({ ok: true });
   });
 

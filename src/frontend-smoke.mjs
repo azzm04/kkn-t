@@ -18,8 +18,9 @@ function createFakeDrive() {
     files,
     async uploadFile({ activityId, folderName, name, mime, buffer }) {
       const fileId = `fake-${nextId++}`;
-      files.set(fileId, { activityId, folderName, name, mime, buffer });
-      return { fileId, folderId: `folder-${activityId}` };
+      const folderId = `folder-${activityId}`;
+      files.set(fileId, { activityId, folderId, folderName, name, mime, buffer });
+      return { fileId, folderId };
     },
     async streamFile(fileId, res) {
       const file = files.get(fileId);
@@ -27,6 +28,7 @@ function createFakeDrive() {
       res.end(file.buffer);
     },
     async deleteFile(fileId) { files.delete(fileId); },
+    async deleteFileAndEmptyFolder(fileId, folderId) { files.delete(fileId); },
   };
 }
 const app = createApp({ dataDir, allowedOrigins: [origin], drive: createFakeDrive() });

@@ -9,7 +9,8 @@ services:
       DATA_DIR: /app/data/runtime
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://sulingkarya.site,https://www.sulingkarya.site}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
-      GOOGLE_DRIVE_KEY_FILE: /app/secrets/google-drive-service-account.json
+      GOOGLE_OAUTH_CLIENT_FILE: /app/secrets/google-oauth-client.json
+      GOOGLE_OAUTH_TOKEN_FILE: /app/secrets/google-oauth-token.json
       GOOGLE_DRIVE_ROOT_FOLDER_ID: ${GOOGLE_DRIVE_ROOT_FOLDER_ID}
     ports:
       - "127.0.0.1:8080:8080"
