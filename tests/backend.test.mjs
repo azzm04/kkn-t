@@ -184,14 +184,24 @@ test('isolated real SQLite backend integration', async t => {
     const mine = (await request('/api/attendance/mine', { cookie: member.cookie })).body;
     assert.equal(mine[0].activityTitle, event.title);
   });
-  await t.test('no self review except audited superadmin reason override', async () => {
+  await t.test('creator auto-approved on own attendance; self review still guarded for others', async () => {
     const own = (await request(`/api/activities/${event.id}/attendance`, { cookie: chair.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji pribadi' }), status: 201 })).body;
+    // Pembuat kegiatan (chair) otomatis disetujui atas kehadirannya sendiri, tanpa langkah review manual.
+    assert.equal(own.status, 'approved');
+    assert.equal(own.reviewerId, chair.user.id);
+    assert.equal(own.reviewerName, chair.user.name);
+    assert.ok(own.reviewedAt);
+    // Karena chair bukan superadmin, larangan self-review umum tetap berlaku jika dicoba manual
+    // (walau di sini tidak relevan lagi karena statusnya sudah approved otomatis).
     await request(`/api/attendance/${own.id}/review`, { cookie: chair.cookie, method: 'PATCH', body: { status: 'approved' }, status: 403 });
     const superOwn = (await request(`/api/activities/${event.id}/attendance`, { cookie: admin.cookie, method: 'POST', body: form({ kind: 'izin', reason: 'Uji admin' }), status: 201 })).body;
+    // Superadmin bukan pembuat kegiatan ini, sehingga tetap pending dan tunduk pada larangan self-review biasa.
+    assert.equal(superOwn.status, 'pending');
     await request(`/api/attendance/${superOwn.id}/review`, { cookie: admin.cookie, method: 'PATCH', body: { status: 'approved' }, status: 400 });
     await request(`/api/attendance/${superOwn.id}/review`, { cookie: admin.cookie, method: 'PATCH', body: { status: 'approved', reason: 'Verifikasi manual pengujian' } });
     const logs = (await request('/api/audit', { cookie: admin.cookie })).body;
     assert.ok(logs.some(log => log.action === 'attendance.review.override' && log.details.reason === 'Verifikasi manual pengujian'));
+    assert.ok(logs.some(log => log.action === 'attendance.submit' && log.details.autoApproved === true));
   });
   await t.test('BPH aggregate attendance summary, filters and real Excel export', async () => {
     await request('/api/attendance/summary', { cookie: member.cookie, status: 403 });
@@ -287,6 +297,15 @@ test('isolated real SQLite backend integration', async t => {
     const response = await request(`/api/export/attendance?format=xlsx&activityId=${owned.id}`, { cookie: coordinator.cookie, raw: true });
     const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
     assert.equal(workbook.worksheets[0].rowCount, 16);
+    // Koordinator (pembuat `owned`) bisa melihat siapa saja peserta program yang belum
+    // mengirim absensi sama sekali, bukan hanya yang sudah mengirim.
+    const ownedDetail = (await request(`/api/activities/${owned.id}`, { cookie: coordinator.cookie })).body;
+    assert.ok(Array.isArray(ownedDetail.notSubmitted));
+    assert.ok(!ownedDetail.notSubmitted.some(p => p.id === member.user.id), 'member sudah mengirim, tidak boleh muncul di notSubmitted');
+    assert.ok(ownedDetail.notSubmitted.length > 0, 'masih ada peserta program 2 lain yang belum mengirim');
+    // Peserta biasa (bukan pengelola) tidak mendapat daftar ini sama sekali.
+    const memberDetail = (await request(`/api/activities/${owned.id}`, { cookie: member.cookie })).body;
+    assert.equal(memberDetail.notSubmitted, undefined);
     const notOwned = await postEvent(chair, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
     const privateAttendance = (await request(`/api/activities/${notOwned.id}/attendance`, { cookie: member.cookie, method: 'POST', body: form({ kind: 'hadir' }, [['photo', png]]), status: 201 })).body;
     await request(`/api/files/${privateAttendance.photoId}`, { cookie: coordinator.cookie, status: 403 });
@@ -389,7 +408,8 @@ test('isolated real SQLite backend integration', async t => {
     assert.ok(submittedCells.length && submittedCells.every(v => /WIB$/.test(v) && !/\dZ$/.test(v)), 'export timestamps must be WIB, not raw UTC');
     const rows = sheet.getRows(2, 30).map(row => row.values);
     assert.ok(rows.some(row => row[4] === 'belum mengisi'));
-    const pending = rows.find(row => row[2] === chair.user.name); assert.equal(pending[4], 'pending'); assert.equal(pending[5], '-');
+    // Chair adalah pembuat `event`, jadi kiriman kehadirannya sendiri otomatis disetujui.
+    const pending = rows.find(row => row[2] === chair.user.name); assert.equal(pending[4], 'approved'); assert.equal(pending[5], 'izin');
     const mineResponse = await request(`/api/export/attendance?format=xlsx&activityId=${event.id}`, { cookie: member.cookie, raw: true });
     const mineBook = new ExcelJS.Workbook(); await mineBook.xlsx.load(Buffer.from(await mineResponse.arrayBuffer()));
     assert.equal(mineBook.worksheets[0].rowCount, 2); assert.equal(mineBook.worksheets[0].getRow(2).getCell(2).value, member.user.name);

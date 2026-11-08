@@ -657,6 +657,33 @@ function ActivityContent({ activity: a, reload, user }) {
           <DocumentationSection activity={a} reload={reload} />
         </div>
       )}
+      {user && inspect && a.notSubmitted && (
+        <section className="section compact-section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">PENGELOLAAN KEHADIRAN</span>
+              <h2>Belum mengisi kehadiran.</h2>
+            </div>
+          </div>
+          {a.notSubmitted.length ? (
+            <ul className="not-submitted-list">
+              {a.notSubmitted.map((person) => (
+                <li key={person.id} className="not-submitted-item">
+                  <span>{person.name}</span>
+                  {person.division && (
+                    <small className="muted">{person.division}</small>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty
+              title="Semua peserta sudah mengisi."
+              text="Tidak ada peserta sasaran yang belum mengirim kehadiran untuk kegiatan ini."
+            />
+          )}
+        </section>
+      )}
       {user && (
         <section className="section compact-section">
           <div className="section-heading">

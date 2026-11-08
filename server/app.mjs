@@ -99,7 +99,19 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       result.eligible = eligible(current, a);
       const own = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, current.id));
       result.myAttendance = own ? attendanceView(own) : null;
-      if (detail) result.documentation = documentationRows(a.id).map(doc => ({ ...doc, canRemove: current.role === 'superadmin' || doc.uploaderId === current.id || Boolean(manageActivity(current, a)) }));
+      if (detail) {
+        result.documentation = documentationRows(a.id).map(doc => ({ ...doc, canRemove: current.role === 'superadmin' || doc.uploaderId === current.id || Boolean(manageActivity(current, a)) }));
+        // Pengelola kegiatan perlu tahu siapa yang belum mengirim absensi sama sekali,
+        // tidak hanya yang sudah mengirim (ditampilkan via /attendance). Pakai aturan akses
+        // yang sama dengan daftar kehadiran (inspectActivity: superadmin, BPH, atau pembuat).
+        if (inspectActivity(current, a)) {
+          const submittedIds = new Set(db.prepare('SELECT userId FROM attendance WHERE activityId=?').all(a.id).map(row => Number(row.userId)));
+          result.notSubmitted = users()
+            .filter(candidate => candidate.active && eligible(candidate, a) && !submittedIds.has(candidate.id))
+            .map(candidate => ({ id: candidate.id, name: candidate.name, division: candidate.division || '' }))
+            .sort((x, y) => x.name.localeCompare(y.name, 'id'));
+        }
+      }
     }
     return result;
   };
@@ -381,14 +393,26 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const photo = req.file ? validateFile(req.file) : null;
     const existing = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, attendee.id));
     if (existing && existing.status !== 'rejected') fail(409, 'Absensi sudah dikirim.');
+    // Pembuat kegiatan tidak dapat meninjau kehadirannya sendiri secara manual (lihat
+    // approveActivity/self-review guard di endpoint review), tapi karena ia pihak yang
+    // paling tahu kehadirannya sendiri saat mengelola acaranya, kiriman miliknya otomatis
+    // disetujui saat dikirim — tanpa langkah review manual terpisah.
+    const autoApprove = !overriding && attendee.id === a.creatorId;
     const result = atomic(() => {
-      const data = { activityId: a.id, userId: attendee.id, userName: attendee.name, kind, reason, status: 'pending', photoId: null, submittedAt: now(), reviewedAt: null, reviewerId: null, reviewerName: null, rejectionReason: null };
+      const data = {
+        activityId: a.id, userId: attendee.id, userName: attendee.name, kind, reason,
+        status: autoApprove ? 'approved' : 'pending', photoId: null, submittedAt: now(),
+        reviewedAt: autoApprove ? now() : null,
+        reviewerId: autoApprove ? attendee.id : null,
+        reviewerName: autoApprove ? attendee.name : null,
+        rejectionReason: null,
+      };
       let id = existing?.id;
       if (id) db.prepare("DELETE FROM files WHERE kind='attendance' AND entityId=?").run(id);
       else id = Number(db.prepare('INSERT INTO attendance(activityId,userId,data) VALUES (?,?,?)').run(a.id, attendee.id, JSON.stringify(data)).lastInsertRowid);
       if (photo) data.photoId = saveFile(photo, 'attendance', id);
       const saved = update('attendance', id, data);
-      audit(req.user.id, overriding ? 'attendance.override' : (existing ? 'attendance.resubmit' : 'attendance.submit'), 'attendance', id, { userId: attendee.id, overrideReason: overrideReason || undefined, previous: existing || undefined });
+      audit(req.user.id, overriding ? 'attendance.override' : (existing ? 'attendance.resubmit' : 'attendance.submit'), 'attendance', id, { userId: attendee.id, overrideReason: overrideReason || undefined, previous: existing || undefined, autoApproved: autoApprove || undefined });
       return saved;
     });
     res.status(201).json(attendanceView(result));

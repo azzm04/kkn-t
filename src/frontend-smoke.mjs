@@ -319,6 +319,15 @@ try {
   });
   await page.getByRole("button", { name: "Kirim kehadiran" }).click();
   await expect(page.locator(".review-card")).toHaveCount(1);
+  // Azzam adalah pembuat kegiatan ini, jadi kehadirannya sendiri otomatis disetujui
+  // (tanpa langkah review manual) — lihat server/app.mjs autoApprove di endpoint attendance.
+  await expect(page.locator(".review-card .badge.approved")).toHaveText(
+    "Disetujui",
+  );
+  await expect(
+    page.locator(".review-card").getByRole("button", { name: "Simpan review" }),
+  ).toHaveCount(0);
+  check("creator's own attendance auto-approved without manual review step");
   const photoButton = page
     .locator(".review-card")
     .getByRole("button", { name: "Lihat Foto" });
@@ -350,15 +359,8 @@ try {
   await page.getByRole("button", { name: "Tutup foto" }).click();
   await expect(page.getByRole("dialog", { name: /Azzam Syaiful Islam/ })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page
-    .getByLabel("Alasan override review sendiri (wajib)")
-    .fill("Verifikasi superadmin untuk pengujian alur.");
-  await page.getByRole("button", { name: "Simpan review" }).click();
-  await expect(page.locator(".review-card .badge.approved")).toHaveText(
-    "Disetujui",
-  );
   check(
-    "photo attendance upload, private review photo, self-review override reason",
+    "photo attendance upload, private review photo, auto-approved for creator",
   );
   await goto("/app/rekap-kehadiran");
   await expect(page.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
@@ -652,6 +654,51 @@ try {
   await expect(
     coordinatorPage.getByRole("combobox", { name: "Program kerja", exact: true }),
   ).toBeVisible();
+  // Buat kegiatan proker atas nama koordinator, lalu uji auto-approve diri sendiri
+  // dan daftar "belum mengisi kehadiran" untuk sisa anggota program.
+  await coordinatorPage.getByLabel("Jenis kegiatan").selectOption("proker");
+  await coordinatorPage
+    .getByRole("combobox", { name: "Program kerja", exact: true })
+    .selectOption({ label: "MD 2 (Kolam ikan)" });
+  await coordinatorPage
+    .getByLabel("Nama kegiatan")
+    .fill("Uji notSubmitted koordinator — hanya database sementara");
+  await coordinatorPage
+    .getByLabel("Lokasi", { exact: true })
+    .fill("Lingkungan pengujian lokal");
+  const coordinatorStarts = new Date(Date.now() - 3600000),
+    coordinatorEnds = new Date(Date.now() - 1800000);
+  await coordinatorPage.getByLabel("Mulai (WIB)").fill(wib(coordinatorStarts));
+  await coordinatorPage.getByLabel("Selesai (WIB)").fill(wib(coordinatorEnds));
+  await coordinatorPage.getByRole("button", { name: "Terbitkan kegiatan" }).click();
+  await coordinatorPage.waitForURL(/\/app\/kegiatan\/\d+$/);
+  await coordinatorPage.locator('input[name=photo]').setInputFiles({
+    name: "coordinator-fixture.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await coordinatorPage.getByRole("button", { name: "Kirim kehadiran" }).click();
+  await expect(
+    coordinatorPage.locator(".review-card .badge.approved"),
+  ).toHaveText("Disetujui");
+  await expect(
+    coordinatorPage.getByRole("heading", { name: "Belum mengisi kehadiran." }),
+  ).toBeVisible();
+  const notSubmittedItems = coordinatorPage.locator(".not-submitted-item");
+  const notSubmittedCount = await notSubmittedItems.count();
+  // Target default kegiatan baru adalah "Seluruh anggota", jadi yang belum mengisi
+  // mencakup semua 30 anggota aktif dikurangi koordinator yang sudah auto-approved.
+  expect(notSubmittedCount).toBe(29);
+  await expect(
+    notSubmittedItems.filter({ hasText: "Chiko Oriza Destano" }),
+  ).toHaveCount(0);
+  await coordinatorPage.screenshot({ path: "/tmp/kknt-not-submitted-list.png", fullPage: true });
+  check(
+    "coordinator auto-approved on own attendance; sees not-submitted participant list",
+  );
   await coordinatorPage.goto(origin + "/app/rekap-kehadiran");
   await expect(coordinatorPage.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
   await expect(coordinatorPage.getByText("Cakupan anggota:", { exact: false })).toContainText("MD 2 (Kolam ikan)");
