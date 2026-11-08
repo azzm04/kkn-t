@@ -365,7 +365,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   // Dokumentasi diteruskan langsung ke Google Drive (tidak disimpan di server),
   // jadi batas ukurannya jauh lebih besar dan boleh berisi video singkat.
   const MAX_DOC_FILE = 200 * 1024 * 1024;
-  const uploadDocs = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_DOC_FILE, files: 10, fields: 20, fieldSize: 100000, parts: 32 } });
+  const uploadDocs = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_DOC_FILE, files: 50, fields: 20, fieldSize: 100000, parts: 102 } });
   function validateFile(file, { allowPDF = false, allowVideo = false } = {}) {
     const bytes = file.buffer;
     let mime;
@@ -456,7 +456,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   app.get('/api/activities/:id/documentation', auth, (req, res) => res.json(documentationRows(activity(req.params.id).id)));
   // Dokumentasi tidak disimpan di server: tiap foto/video diteruskan (stream) langsung
   // ke Google Drive via service account, server hanya menyimpan metadata (driveFileId dst).
-  app.post('/api/activities/:id/documentation', auth, changedPassword, uploadDocs.array('photos', 10), async (req, res) => {
+  app.post('/api/activities/:id/documentation', auth, changedPassword, uploadDocs.array('photos', 50), async (req, res) => {
     const a = activity(req.params.id);
     if (!canDocument(req.user, a)) fail(403, 'Hanya Divisi PDD, anggota program terkait, koordinator, BPH, atau superadmin yang dapat menambah dokumentasi.');
     if (!req.files?.length) fail(400, 'Pilih setidaknya satu foto atau video dokumentasi.');
