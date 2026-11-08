@@ -30,7 +30,7 @@ import {
   Button,
   ActionLink,
   Field,
-  FileDropzone,
+  FilePicker,
   ErrorNotice,
   Success,
   Submit,
@@ -442,26 +442,11 @@ function DeleteActivity({ activity: a, user }) {
 function DocumentationSection({ activity: a, reload }) {
   const s = useSubmit();
   const docs = a.documentation || [];
-  const inputRef = React.useRef(null);
-  const [pendingFiles, setPendingFiles] = useState([]); // [{file, previewUrl, isVideo}]
-  function syncInputFiles(files) {
-    const dt = new DataTransfer();
-    for (const f of files) dt.items.add(f);
-    if (inputRef.current) inputRef.current.files = dt.files;
-  }
-  function removePending(index) {
-    setPendingFiles((prev) => {
-      const removed = prev[index];
-      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
-      const next = prev.filter((_, i) => i !== index);
-      syncInputFiles(next.map((p) => p.file));
-      return next;
-    });
-  }
+  const pickerRef = React.useRef(null);
   async function submit(e) {
     e.preventDefault();
     const el = e.currentTarget;
-    const files = inputRef.current?.files;
+    const files = el.querySelector('input[name="photos"]')?.files;
     if (!files || !files.length) {
       s.setError("Pilih setidaknya satu foto dokumentasi.");
       return;
@@ -473,8 +458,7 @@ function DocumentationSection({ activity: a, reload }) {
         body: data,
       });
       el.reset();
-      for (const p of pendingFiles) if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
-      setPendingFiles([]);
+      pickerRef.current?.reset();
       reload();
     }, "Dokumentasi ditambahkan.");
     if (!ok) return;
@@ -535,61 +519,16 @@ function DocumentationSection({ activity: a, reload }) {
         <form className="doc-form" onSubmit={submit}>
           <ErrorNotice message={s.error} />
           <Success message={s.success} />
-          <FileDropzone
+          <FilePicker
+            ref={pickerRef}
             label="Tambah foto/video dokumentasi"
             hint="Format JPG, PNG, MP4, atau WebM, maksimal 200 MB per berkas. Bisa pilih beberapa sekaligus, atau tambah lagi belakangan."
-            buttonLabel={pendingFiles.length ? "Tambah file lagi" : "Pilih file"}
-            inputRef={inputRef}
             name="photos"
             accept="image/jpeg,image/png,video/mp4,video/webm"
             multiple
-            onChange={(e) => {
-              const newFiles = Array.from(e.target.files);
-              if (!newFiles.length) return;
-              const tooBig = newFiles.find((f) => f.size > 200 * 1024 * 1024);
-              e.target.setCustomValidity(
-                tooBig ? "Setiap berkas maksimal 200 MB." : "",
-              );
-              setPendingFiles((prev) => {
-                // Gabung dengan pilihan sebelumnya (bukan menggantinya) supaya
-                // "tambah file lagi" terasa alami, tidak menghapus pilihan lama.
-                const existingNames = new Set(prev.map((p) => p.file.name + p.file.size));
-                const additions = newFiles
-                  .filter((f) => !existingNames.has(f.name + f.size))
-                  .map((f) => ({
-                    file: f,
-                    previewUrl: URL.createObjectURL(f),
-                    isVideo: f.type.startsWith("video/"),
-                  }));
-                const next = [...prev, ...additions];
-                syncInputFiles(next.map((p) => p.file));
-                return next;
-              });
-            }}
+            maxSizeBytes={200 * 1024 * 1024}
+            maxSizeLabel="200 MB"
           />
-          {pendingFiles.length > 0 && (
-            <div className="doc-pending-grid">
-              {pendingFiles.map((p, i) => (
-                <div className="doc-pending-item" key={p.file.name + p.file.size + i}>
-                  {p.isVideo ? (
-                    <video src={p.previewUrl} muted preload="metadata" />
-                  ) : (
-                    <img src={p.previewUrl} alt={p.file.name} />
-                  )}
-                  <button
-                    type="button"
-                    className="doc-pending-remove"
-                    onClick={() => removePending(i)}
-                    aria-label={`Batalkan ${p.file.name}`}
-                    title={`Batalkan ${p.file.name}`}
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                  <span className="doc-pending-name">{p.file.name}</span>
-                </div>
-              ))}
-            </div>
-          )}
           <Field label="Keterangan (opsional)">
             <input
               name="caption"
@@ -775,9 +714,8 @@ function AttendanceForm({ activity: a, reload }) {
   const { user } = useAuth(),
     s = useSubmit(),
     [kind, setKind] = useState("hadir"),
-    [override, setOverride] = useState(false),
-    [photoPreview, setPhotoPreview] = useState(null); // {name, previewUrl}
-  const photoInputRef = React.useRef(null);
+    [override, setOverride] = useState(false);
+  const pickerRef = React.useRef(null);
   const people = useResource(
     user.role === "superadmin" ? "/participants" : null,
   );
@@ -804,15 +742,9 @@ function AttendanceForm({ activity: a, reload }) {
         body: data,
       });
       el.reset();
-      if (photoPreview?.previewUrl) URL.revokeObjectURL(photoPreview.previewUrl);
-      setPhotoPreview(null);
+      pickerRef.current?.reset();
       reload();
     }, "Kehadiran terkirim. Tunggu review pengelola kegiatan.");
-  }
-  function removePhoto() {
-    if (photoPreview?.previewUrl) URL.revokeObjectURL(photoPreview.previewUrl);
-    setPhotoPreview(null);
-    if (photoInputRef.current) photoInputRef.current.value = "";
   }
   return (
     <section className="panel">
@@ -901,46 +833,17 @@ function AttendanceForm({ activity: a, reload }) {
               }
             />
           </Field>
-          <FileDropzone
-            inputRef={photoInputRef}
+          <FilePicker
+            ref={pickerRef}
             name="photo"
             accept="image/jpeg,image/png"
             required={kind === "hadir"}
             label={`Foto bukti ${kind === "hadir" ? "(wajib)" : "(opsional)"}`}
             hint="Bukti bersifat privat. Jangan unggah informasi sensitif yang tidak diperlukan."
-            buttonLabel={photoPreview ? "Ganti foto" : "Pilih foto"}
-            onChange={(e) => {
-              const f = e.target.files[0];
-              e.target.setCustomValidity(
-                f && f.size > 5 * 1024 * 1024
-                  ? "Ukuran foto maksimal 5 MB."
-                  : "",
-              );
-              if (!f) {
-                setPhotoPreview(null);
-                return;
-              }
-              if (photoPreview?.previewUrl) URL.revokeObjectURL(photoPreview.previewUrl);
-              setPhotoPreview({ name: f.name, previewUrl: URL.createObjectURL(f) });
-            }}
+            maxSizeBytes={5 * 1024 * 1024}
+            maxSizeLabel="5 MB"
+            className="attendance-photo-picker"
           />
-          {photoPreview && (
-            <div className="doc-pending-grid attendance-photo-preview">
-              <div className="doc-pending-item">
-                <img src={photoPreview.previewUrl} alt={photoPreview.name} />
-                <button
-                  type="button"
-                  className="doc-pending-remove"
-                  onClick={removePhoto}
-                  aria-label={`Batalkan ${photoPreview.name}`}
-                  title={`Batalkan ${photoPreview.name}`}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-                <span className="doc-pending-name">{photoPreview.name}</span>
-              </div>
-            </div>
-          )}
           <Submit busy={s.busy}>Kirim kehadiran</Submit>
         </form>
       )}

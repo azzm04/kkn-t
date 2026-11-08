@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, forwardRef, useImperativeHandle } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
   Eye,
   X,
   UploadCloud,
+  FileText,
 } from "lucide-react";
 
 export async function api(path, options = {}) {
@@ -365,6 +366,121 @@ export function FileDropzone({
     </div>
   );
 }
+// Dropzone + preview thumbnail per-file + tombol batal per-file, dipakai untuk
+// semua upload foto/video/PDF di aplikasi (dokumentasi, bukti kehadiran, bukti
+// transaksi) supaya perilakunya konsisten: bisa lihat apa yang mau diunggah dan
+// batalkan satu per satu sebelum submit, bukan cuma daftar nama file statis.
+// Pemanggil bisa panggil ref.current.reset() setelah submit berhasil untuk
+// membersihkan preview dan mengosongkan pilihan.
+export const FilePicker = forwardRef(function FilePicker(
+  {
+    label,
+    hint,
+    name,
+    accept,
+    multiple = false,
+    required = false,
+    maxSizeBytes,
+    maxSizeLabel,
+    buttonLabel,
+    className = "",
+  },
+  ref,
+) {
+  const inputRef = React.useRef(null);
+  const [items, setItems] = useState([]); // [{file, previewUrl, isVideo, isPdf}]
+  function syncInputFiles(files) {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(f);
+    if (inputRef.current) inputRef.current.files = dt.files;
+  }
+  function addFiles(newFiles) {
+    if (!newFiles.length) return;
+    setItems((prev) => {
+      const existingKeys = new Set(prev.map((p) => p.file.name + p.file.size));
+      const additions = newFiles
+        .filter((f) => !existingKeys.has(f.name + f.size))
+        .map((f) => ({
+          file: f,
+          previewUrl: f.type.startsWith("image/") || f.type.startsWith("video/")
+            ? URL.createObjectURL(f)
+            : null,
+          isVideo: f.type.startsWith("video/"),
+          isPdf: f.type === "application/pdf",
+        }));
+      const next = [...prev, ...additions];
+      syncInputFiles(next.map((p) => p.file));
+      return next;
+    });
+  }
+  function removeItem(index) {
+    setItems((prev) => {
+      const removed = prev[index];
+      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+      const next = prev.filter((_, i) => i !== index);
+      syncInputFiles(next.map((p) => p.file));
+      return next;
+    });
+  }
+  useImperativeHandle(ref, () => ({
+    reset() {
+      setItems((prev) => {
+        for (const p of prev) if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+        return [];
+      });
+      if (inputRef.current) inputRef.current.value = "";
+    },
+  }));
+  return (
+    <div className={`file-picker ${className}`}>
+      <FileDropzone
+        inputRef={inputRef}
+        name={name}
+        accept={accept}
+        multiple={multiple}
+        required={required && items.length === 0}
+        label={label}
+        hint={hint}
+        buttonLabel={buttonLabel || (items.length ? "Tambah file lagi" : "Pilih file")}
+        onChange={(e) => {
+          const newFiles = Array.from(e.target.files);
+          if (maxSizeBytes) {
+            const tooBig = newFiles.find((f) => f.size > maxSizeBytes);
+            e.target.setCustomValidity(tooBig ? `Setiap berkas maksimal ${maxSizeLabel || "ukuran yang diizinkan"}.` : "");
+          }
+          addFiles(newFiles);
+        }}
+      />
+      {items.length > 0 && (
+        <div className="doc-pending-grid">
+          {items.map((p, i) => (
+            <div className="doc-pending-item" key={p.file.name + p.file.size + i}>
+              {p.isVideo ? (
+                <video src={p.previewUrl} muted preload="metadata" />
+              ) : p.isPdf || !p.previewUrl ? (
+                <span className="doc-pending-file-icon">
+                  <FileText size={28} aria-hidden="true" />
+                </span>
+              ) : (
+                <img src={p.previewUrl} alt={p.file.name} />
+              )}
+              <button
+                type="button"
+                className="doc-pending-remove"
+                onClick={() => removeItem(i)}
+                aria-label={`Batalkan ${p.file.name}`}
+                title={`Batalkan ${p.file.name}`}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+              <span className="doc-pending-name">{p.file.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
 export function Status({ value }) {
   const names = {
     pending: "Menunggu review",
