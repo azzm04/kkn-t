@@ -49,12 +49,18 @@ import { ActivityCards } from "./Public";
 
 export function Activities() {
   const { user } = useAuth(),
-    r = useResource("/activities");
+    r = useResource("/activities"),
+    programs = useResource("/programs");
   const [search, setSearch] = useState(""),
-    [type, setType] = useState("");
+    [type, setType] = useState(""),
+    [programId, setProgramId] = useState("");
+  const programsById = Object.fromEntries(
+    (programs.data || []).map((p) => [p.id, p]),
+  );
   const list = (r.data || []).filter(
     (a) =>
       (!type || a.type === type) &&
+      (!programId || String(a.programId) === programId) &&
       `${a.title} ${a.location}`.toLowerCase().includes(search.toLowerCase()),
   );
   return (
@@ -88,21 +94,35 @@ export function Activities() {
             <option value="proker">Program kerja</option>
           </select>
         </label>
+        <label className="filter-select">
+          <span className="sr-only">Program kerja</span>
+          <select
+            value={programId}
+            onChange={(e) => setProgramId(e.target.value)}
+          >
+            <option value="">Semua program kerja</option>
+            {(programs.data || []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <Resource resource={r}>
         {list.length ? (
-          <ActivityCards activities={list} />
+          <ActivityCards activities={list} programsById={programsById} />
         ) : (
           <Empty
             icon={CalendarDays}
             title={
-              search || type
+              search || type || programId
                 ? "Kegiatan belum ditemukan."
                 : "Ruang ini menunggu langkah pertama."
             }
             text={
-              search || type
-                ? "Coba kata kunci atau jenis kegiatan yang berbeda."
+              search || type || programId
+                ? "Coba kata kunci, jenis, atau program kerja yang berbeda."
                 : "Belum ada kegiatan yang dipublikasikan. Agenda yang dibuat pengurus akan tampil di sini."
             }
           />

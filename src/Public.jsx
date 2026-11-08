@@ -161,7 +161,7 @@ export function ProgramCard({ program, index = 0, expanded = false }) {
     </article>
   );
 }
-export function ActivityCards({ activities }) {
+export function ActivityCards({ activities, programsById = {} }) {
   return (
     <div className="activity-list">
       {activities.map((a) => (
@@ -172,6 +172,11 @@ export function ActivityCards({ activities }) {
           </span>
           <div>
             <Status value={a.type} />
+            {a.programId && programsById[a.programId] && (
+              <span className="activity-program-tag">
+                {programsById[a.programId].name}
+              </span>
+            )}
             <h3>{a.title}</h3>
             <p>
               <MapPin size={14} aria-hidden="true" />

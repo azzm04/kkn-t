@@ -1136,6 +1136,20 @@ a svg {
 .activity-arrow {
   margin-left: auto;
 }
+.activity-program-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+  background: #f6edcf;
+  border: 1px solid #e5d49f;
+  color: #705612;
+}
 .badge {
   display: inline-flex;
   align-items: center;
