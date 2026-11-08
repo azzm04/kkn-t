@@ -31,6 +31,8 @@ import {
   FileClock,
   ArrowLeft,
   Leaf,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import {
   Auth,
@@ -65,16 +67,17 @@ function RouteFocus() {
       "/": "Beranda",
       "/struktur": "Struktur tim",
       "/proker": "Program kerja",
-      "/kegiatan": "Kegiatan",
       "/login": "Masuk",
       "/app": "Ruang tim",
+      "/app/kegiatan": "Kegiatan",
+      "/app/proker": "Program kerja",
       "/app/absensi": "Kehadiran saya",
       "/app/rekap-kehadiran": "Rekap kehadiran",
       "/app/anggaran": "Keuangan",
       "/app/pengguna": "Anggota & akses",
       "/app/pengaturan": "Pengaturan",
     };
-    document.title = `${titleMap[pathname] || "Ruang kolaborasi"} · KKNT Pak Bima`;
+    document.title = `${titleMap[pathname] || "Ruang kolaborasi"} · Suling Karya`;
   }, [pathname]);
   return null;
 }
@@ -176,7 +179,6 @@ function PublicLinks() {
       </NavLink>
       <NavLink to="/struktur">Struktur tim</NavLink>
       <NavLink to="/proker">Program kerja</NavLink>
-      <NavLink to="/kegiatan">Kegiatan</NavLink>
       <Link className="button nav-login" to={user ? "/app" : "/login"}>
         {user ? "Ruang tim" : "Masuk anggota"}
         <ArrowUpRight size={16} />
@@ -219,7 +221,6 @@ function PublicLayout() {
           <div className="footer-links">
             <Link to="/struktur">Struktur tim</Link>
             <Link to="/proker">Program kerja</Link>
-            <Link to="/kegiatan">Kegiatan</Link>
             <Link to="/app">
               Ruang anggota <ArrowUpRight size={15} />
             </Link>
@@ -229,7 +230,7 @@ function PublicLayout() {
           </span>
         </div>
         <div className="wrap footer-bottom">
-          <span>KKNT Pak Bima</span>
+          <span>Suling Karya</span>
           <span>Dibangun untuk berkolaborasi, bertumbuh bersama.</span>
           <span>RUANG BERSAMA, CERITA KITA.</span>
         </div>
@@ -237,7 +238,7 @@ function PublicLayout() {
     </>
   );
 }
-function Protected({ admin = false, bph = false }) {
+function Protected({ admin = false, bph = false, attendanceReport = false }) {
   const { user, loading } = useAuth(),
     location = useLocation();
   if (loading) return <Loading />;
@@ -268,18 +269,31 @@ function Protected({ admin = false, bph = false }) {
         <ActionLink to="/app">Kembali ke ringkasan</ActionLink>
       </Empty>
     );
+  if (
+    attendanceReport &&
+    !["superadmin", "bph"].includes(user.role) &&
+    !user.coordinatorProgramIds?.length
+  )
+    return (
+      <Empty
+        title="Akses rekap kehadiran terbatas."
+        text="Halaman ini hanya tersedia untuk BPH, superadmin, dan koordinator program kerja."
+      >
+        <ActionLink to="/app">Kembali ke ringkasan</ActionLink>
+      </Empty>
+    );
   return <Outlet />;
 }
-function SidebarContent() {
+function SidebarContent({ collapsed = false }) {
   const { user, setUser } = useAuth(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const items = [
     [LayoutDashboard, "Ringkasan", "/app"],
-    [CalendarDays, "Kegiatan", "/kegiatan"],
+    [CalendarDays, "Kegiatan", "/app/kegiatan"],
     [ClipboardCheck, "Kehadiran saya", "/app/absensi"],
     [Wallet, "Keuangan", "/app/anggaran"],
-    [Sprout, "Program kerja", "/proker"],
+    [Sprout, "Program kerja", "/app/proker"],
   ];
   async function logout() {
     setBusy(true);
@@ -295,45 +309,59 @@ function SidebarContent() {
   }
   return (
     <>
-      <div className="sidebar-label">RUANG TIM</div>
+      <div className="sidebar-label sidebar-nav-label">RUANG TIM</div>
       <nav className="sidebar-nav" aria-label="Navigasi ruang tim">
         {items.map(([Icon, label, path]) => (
-          <NavLink end={path === "/app"} to={path} key={path}>
+          <NavLink
+            end={path === "/app"}
+            to={path}
+            key={path}
+            title={collapsed ? label : undefined}
+          >
             <Icon size={19} />
-            {label}
+            <span className="sidebar-nav-label">{label}</span>
           </NavLink>
         ))}
-        {["superadmin", "bph"].includes(user.role) && (
-          <NavLink to="/app/rekap-kehadiran">
+        {(["superadmin", "bph"].includes(user.role) ||
+          user.coordinatorProgramIds?.length > 0) && (
+          <NavLink
+            to="/app/rekap-kehadiran"
+            title={collapsed ? "Rekap kehadiran" : undefined}
+          >
             <ChartNoAxesColumnIncreasing size={19} />
-            Rekap kehadiran
+            <span className="sidebar-nav-label">Rekap kehadiran</span>
           </NavLink>
         )}
         {user.role === "superadmin" && (
           <>
-            <div className="sidebar-label">ADMINISTRASI</div>
-            <NavLink to="/app/pengguna">
+            <div className="sidebar-label sidebar-nav-label">ADMINISTRASI</div>
+            <NavLink to="/app/pengguna" title={collapsed ? "Anggota & akses" : undefined}>
               <Users size={19} />
-              Anggota & akses
+              <span className="sidebar-nav-label">Anggota & akses</span>
             </NavLink>
-            <NavLink to="/app/audit">
+            <NavLink to="/app/audit" title={collapsed ? "Log audit" : undefined}>
               <FileClock size={19} />
-              Log audit
+              <span className="sidebar-nav-label">Log audit</span>
             </NavLink>
           </>
         )}
-        <NavLink to="/app/pengaturan">
+        <NavLink to="/app/pengaturan" title={collapsed ? "Pengaturan" : undefined}>
           <Settings size={19} />
-          Pengaturan
+          <span className="sidebar-nav-label">Pengaturan</span>
         </NavLink>
       </nav>
       <div className="sidebar-bottom">
-        <Link className="back-to-site" to="/">
-          <ArrowLeft size={17} /> Ke halaman publik
+        <Link
+          className="back-to-site"
+          to="/"
+          title={collapsed ? "Ke halaman publik" : undefined}
+        >
+          <ArrowLeft size={17} />{" "}
+          <span className="sidebar-nav-label">Ke halaman publik</span>
         </Link>
         <div className="sidebar-user">
           <span className="avatar">{initial(user.name)}</span>
-          <div>
+          <div className="sidebar-nav-label sidebar-user-info">
             <strong>{user.name}</strong>
             <small>
               {user.bphTitle ||
@@ -346,23 +374,51 @@ function SidebarContent() {
           </div>
         </div>
         <ErrorNotice message={error} />
-        <button className="logout-button" onClick={logout} disabled={busy}>
+        <button
+          className="logout-button"
+          onClick={logout}
+          disabled={busy}
+          title={collapsed ? "Keluar akun" : undefined}
+        >
           <LogOut size={18} />
-          {busy ? "Keluar…" : "Keluar akun"}
+          <span className="sidebar-nav-label">
+            {busy ? "Keluar…" : "Keluar akun"}
+          </span>
         </button>
       </div>
     </>
   );
 }
 function AppLayout() {
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem("kknt-sidebar-collapsed") === "1",
+  );
+  useEffect(() => {
+    localStorage.setItem("kknt-sidebar-collapsed", collapsed ? "1" : "0");
+  }, [collapsed]);
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${collapsed ? "sidebar-is-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace-main">
         Lewati ke konten
       </a>
-      <aside className="app-sidebar">
-        <Logo />
-        <SidebarContent />
+      <aside className={`app-sidebar ${collapsed ? "is-collapsed" : ""}`}>
+        <div className="sidebar-head">
+          <Logo compact={collapsed} />
+          <button
+            type="button"
+            className="sidebar-collapse-toggle"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-label={collapsed ? "Lebarkan sidebar" : "Ciutkan sidebar"}
+            title={collapsed ? "Lebarkan sidebar" : "Ciutkan sidebar"}
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={18} />
+            ) : (
+              <PanelLeftClose size={18} />
+            )}
+          </button>
+        </div>
+        <SidebarContent collapsed={collapsed} />
       </aside>
       <div className="app-main">
         <header className="app-topbar">
@@ -371,7 +427,7 @@ function AppLayout() {
               <SidebarContent />
             </Drawer>
             <span className="topbar-breadcrumb">
-              Ruang anggota <span>/</span> KKNT Pak Bima
+              Ruang anggota <span>/</span> Suling Karya
             </span>
           </div>
           <NotificationCenter />
@@ -380,7 +436,7 @@ function AppLayout() {
           <Outlet />
         </main>
         <footer className="workspace-footer">
-          <Leaf size={14} /> KKNT Pak Bima{" "}
+          <Leaf size={14} /> Suling Karya{" "}
           <span>Kolaborasi yang tertata. Pengabdian yang bermakna.</span>
         </footer>
       </div>
@@ -443,12 +499,6 @@ export default function App() {
               <Route index element={<Landing />} />
               <Route path="struktur" element={<Organization />} />
               <Route path="proker" element={<Programs />} />
-              <Route path="kegiatan" element={<Activities />} />
-              <Route path="kegiatan/:id" element={<ActivityDetail />} />
-              <Route element={<Protected />}>
-                <Route path="kegiatan/baru" element={<ActivityEditor />} />
-                <Route path="kegiatan/:id/edit" element={<ActivityEditor />} />
-              </Route>
               <Route
                 path="*"
                 element={
@@ -467,8 +517,13 @@ export default function App() {
             <Route element={<Protected />}>
               <Route path="app" element={<AppLayout />}>
                 <Route index element={<Dashboard />} />
+                <Route path="kegiatan" element={<Activities />} />
+                <Route path="kegiatan/:id" element={<ActivityDetail />} />
+                <Route path="kegiatan/baru" element={<ActivityEditor />} />
+                <Route path="kegiatan/:id/edit" element={<ActivityEditor />} />
+                <Route path="proker" element={<Programs embedded />} />
                 <Route path="absensi" element={<MyAttendance />} />
-                <Route element={<Protected bph />}>
+                <Route element={<Protected attendanceReport />}>
                   <Route path="rekap-kehadiran" element={<AttendanceReport />} />
                 </Route>
                 <Route path="anggaran" element={<Finance />} />

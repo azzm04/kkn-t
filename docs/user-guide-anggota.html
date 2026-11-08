@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>User Guide KKNT Pak Bima - Anggota</title>
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+body { font-family: 'Georgia', 'Times New Roman', serif; color: #233D32; margin: 0; background: #F7F5EB; }
+.page { width: 210mm; min-height: 297mm; padding: 16mm 14mm; position: relative; page-break-after: always; }
+.page:last-child { page-break-after: auto; }
+.cover { background: linear-gradient(160deg, #173F35 0%, #1f5245 100%); color: #F7F5EB; display: flex; flex-direction: column; justify-content: center; padding: 0 20mm; }
+.cover .brand { font-family: Arial, sans-serif; font-size: 11pt; letter-spacing: 3px; opacity: 0.85; margin-bottom: 6mm; }
+.cover h1 { font-size: 34pt; margin: 0 0 4mm 0; line-height: 1.15; }
+.cover .sub { font-family: Arial, sans-serif; font-size: 13pt; opacity: 0.9; margin-bottom: 14mm; }
+.role-tag { display: inline-block; background: #DCE6D7; color: #173F35; font-family: Arial, sans-serif; font-weight: bold; font-size: 10pt; letter-spacing: 1.5px; padding: 3mm 6mm; border-radius: 2mm; width: fit-content; margin-bottom: 4mm; }
+.session-line { font-family: Arial, sans-serif; font-size: 10.5pt; opacity: 0.85; border-left: 2px solid #DCE6D7; padding-left: 4mm; margin-top: 2mm; }
+.toc { margin-top: 16mm; font-family: Arial, sans-serif; }
+.toc-item { display: flex; align-items: baseline; gap: 4mm; padding: 2.5mm 0; border-bottom: 1px solid rgba(247,245,235,0.2); font-size: 11pt; }
+.toc-num { background: #DCE6D7; color: #173F35; width: 7mm; height: 7mm; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 9pt; flex-shrink: 0; }
+.role-banner { background: #173F35; color: #F7F5EB; font-family: Arial, sans-serif; font-size: 8.5pt; letter-spacing: 2px; text-align: center; padding: 2mm 0; margin: -16mm -14mm 6mm -14mm; width: calc(100% + 28mm); }
+h2.section-title { font-size: 19pt; color: #173F35; margin: 0 0 1mm 0; border-bottom: 2.5px solid #173F35; padding-bottom: 2mm; }
+.guide-session { font-family: Arial, sans-serif; font-size: 9.5pt; color: #4a6b5c; margin: 2mm 0 6mm 0; font-style: italic; }
+.activity-label { font-family: Arial, sans-serif; font-size: 9pt; font-weight: bold; color: #fff; background: #4a8068; display: inline-block; padding: 1.5mm 4mm; border-radius: 8mm; margin: 5mm 0 3mm 0; letter-spacing: 0.5px; }
+p.lead { font-family: Arial, sans-serif; font-size: 10pt; line-height: 1.55; color: #2d4a3d; margin: 2mm 0 4mm 0; }
+table.card-table { width: 100%; border-collapse: collapse; margin: 3mm 0 6mm 0; font-family: Arial, sans-serif; font-size: 9pt; }
+table.card-table th { background: #DCE6D7; color: #173F35; text-align: left; padding: 2.5mm 3mm; border: 1px solid #c3d3bc; font-size: 8.5pt; }
+table.card-table td { padding: 2.5mm 3mm; border: 1px solid #e0e2d5; vertical-align: top; line-height: 1.4; }
+table.card-table tr:nth-child(even) td { background: #fbfaf4; }
+.steps { background: #fff; border: 1px solid #DCE6D7; border-left: 4px solid #4a8068; border-radius: 1.5mm; padding: 4mm 5mm; margin: 3mm 0 6mm 0; font-family: Arial, sans-serif; font-size: 9.3pt; }
+.steps ol { margin: 0; padding-left: 5mm; }
+.steps li { margin-bottom: 1.8mm; line-height: 1.5; }
+.callout { background: #eef3e9; border: 1px dashed #8aab94; border-radius: 1.5mm; padding: 3.5mm 5mm; margin: 3mm 0 6mm 0; font-family: Arial, sans-serif; font-size: 9pt; line-height: 1.5; color: #2d4a3d; }
+.callout strong { color: #173F35; }
+.footer-note { position: absolute; bottom: 10mm; left: 14mm; right: 14mm; font-family: Arial, sans-serif; font-size: 7.5pt; color: #8a9a8f; display: flex; justify-content: space-between; border-top: 1px solid #DCE6D7; padding-top: 2mm; }
+</style>
+</head>
+<body>
+
+<div class="page cover">
+  <div class="brand">KKNT PAK BIMA &middot; RUANG KOLABORASI</div>
+  <h1>User Guide<br>KKNT Pak Bima</h1>
+  <div class="sub">Portal pengabdian: absensi, program kerja, keuangan, dan kolaborasi tim</div>
+  <div class="role-tag">ROLE: ANGGOTA</div>
+  <div class="session-line">Guide Session: Mengikuti kegiatan, mengirim kehadiran, dan memantau rekap pribadi</div>
+  <div class="toc">
+    <div class="toc-item"><span class="toc-num">1</span> Masuk dan Mengenal Ruang Tim</div>
+    <div class="toc-item"><span class="toc-num">2</span> Melihat Kegiatan dan Program Kerja</div>
+    <div class="toc-item"><span class="toc-num">3</span> Mengirim Kehadiran (Hadir/Izin/Sakit)</div>
+    <div class="toc-item"><span class="toc-num">4</span> Memantau Kehadiran Saya dan Mengganti Kata Sandi</div>
+  </div>
+</div>
+
+<div class="page">
+  <div class="role-banner">ROLE USER : ANGGOTA</div>
+  <h2 class="section-title">Masuk dan Mengenal Ruang Tim</h2>
+  <div class="guide-session">Guide Session: Login pertama kali dan navigasi dasar</div>
+
+  <p class="lead">Panduan ini untuk seluruh anggota divisi (Acara, HUMAS, PDD, Logistik, dst). Akun dibuatkan oleh superadmin &mdash; tidak ada pendaftaran mandiri.</p>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Masuk pertama kali</div>
+  <div class="steps">
+    <ol>
+      <li>Buka <strong>Masuk anggota</strong>, isi Username dan Kata sandi sementara yang diberikan pengurus.</li>
+      <li>Sistem akan otomatis mengarahkan ke halaman <strong>Pengaturan</strong> untuk mengganti kata sandi sementara sebelum bisa memakai fitur lain.</li>
+      <li>Buat kata sandi baru (minimal 12 karakter) yang unik &mdash; jangan pakai yang sama dengan layanan lain.</li>
+    </ol>
+  </div>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Menu yang tersedia untuk anggota</div>
+  <table class="card-table">
+    <tr><th>Menu</th><th>Fungsi</th></tr>
+    <tr><td>Ringkasan</td><td>Dashboard pribadi &mdash; jumlah kiriman, status review, dan agenda terbaru.</td></tr>
+    <tr><td>Kegiatan</td><td>Daftar rapat dan program kerja yang dipublikasikan.</td></tr>
+    <tr><td>Kehadiran saya</td><td>Riwayat kehadiran pribadi beserta status review.</td></tr>
+    <tr><td>Keuangan</td><td>Lihat buku keuangan tim (transparan untuk seluruh anggota login).</td></tr>
+    <tr><td>Program kerja</td><td>Struktur proker dan koordinatornya.</td></tr>
+    <tr><td>Pengaturan</td><td>Ganti kata sandi pribadi.</td></tr>
+  </table>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; Anggota</span><span>1</span></div>
+</div>
+
+<div class="page">
+  <div class="role-banner">ROLE USER : ANGGOTA</div>
+  <h2 class="section-title">Melihat Kegiatan dan Program Kerja</h2>
+  <div class="guide-session">Guide Session: Menemukan kegiatan yang wajib diikuti</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Mencari kegiatan</div>
+  <div class="steps">
+    <ol>
+      <li>Buka menu <strong>Kegiatan</strong>, gunakan kolom cari (nama/lokasi) atau filter jenis (Rapat/Program kerja).</li>
+      <li>Klik kegiatan untuk melihat detail: waktu mulai/selesai, lokasi, pengelola, dan catatan/notulensi.</li>
+      <li>Perhatikan bagian <strong>Sasaran</strong> di detail kegiatan &mdash; ini menentukan apakah Anda termasuk peserta yang wajib/boleh mengisi kehadiran.</li>
+    </ol>
+  </div>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Melihat struktur program kerja</div>
+  <p class="lead">Menu <strong>Program kerja</strong> menampilkan daftar proker, koordinator masing-masing, dan anggota yang tergabung. Berguna untuk mengetahui proker mana yang Anda ikuti dan siapa koordinatornya.</p>
+
+  <div class="callout"><strong>Tidak semua kegiatan untuk Anda.</strong> Kegiatan dengan sasaran "Divisi tertentu" atau "Anggota program tertentu" hanya bisa diisi kehadirannya oleh peserta yang memenuhi sasaran tersebut &mdash; walau kegiatan tetap terlihat publik.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; Anggota</span><span>2</span></div>
+</div>
+
+<div class="page">
+  <div class="role-banner">ROLE USER : ANGGOTA</div>
+  <h2 class="section-title">Mengirim Kehadiran (Hadir/Izin/Sakit)</h2>
+  <div class="guide-session">Guide Session: Mengisi form kehadiran dan memahami batas waktu</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Mengisi kehadiran</div>
+  <div class="steps">
+    <ol>
+      <li>Buka detail kegiatan yang Anda ikuti, cari bagian <strong>Catat kehadiran</strong>.</li>
+      <li>Pilih keterangan: <strong>Hadir</strong>, <strong>Izin</strong>, atau <strong>Sakit</strong>.</li>
+      <li>Untuk Hadir: unggah foto bukti (JPG/PNG, maksimal 5 MB) &mdash; wajib. Catatan bersifat opsional.</li>
+      <li>Untuk Izin/Sakit: alasan wajib diisi; foto bukti opsional.</li>
+      <li>Klik <strong>Kirim kehadiran</strong>. Status awal adalah "Menunggu review" pengelola kegiatan.</li>
+    </ol>
+  </div>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Batas waktu pengiriman</div>
+  <table class="card-table">
+    <tr><th>Kondisi</th><th>Yang terjadi</th></tr>
+    <tr><td>Sebelum kegiatan mulai</td><td>Form belum terbuka &mdash; tunggu sampai waktu mulai.</td></tr>
+    <tr><td>Selama kegiatan hingga 48 jam setelah selesai</td><td>Form terbuka, kehadiran dapat dikirim.</td></tr>
+    <tr><td>Lewat 48 jam setelah selesai</td><td>Form tertutup &mdash; hubungi superadmin bila perlu koreksi (override).</td></tr>
+    <tr><td>Kiriman ditolak pengelola</td><td>Anda dapat mengirim ulang dengan perbaikan sesuai alasan penolakan.</td></tr>
+  </table>
+
+  <div class="callout"><strong>Satu kiriman aktif saja.</strong> Jika kiriman sebelumnya masih "Menunggu review" atau sudah "Disetujui", Anda tidak bisa mengirim kiriman baru untuk kegiatan yang sama.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; Anggota</span><span>3</span></div>
+</div>
+
+<div class="page">
+  <div class="role-banner">ROLE USER : ANGGOTA</div>
+  <h2 class="section-title">Memantau Kehadiran Saya dan Mengganti Kata Sandi</h2>
+  <div class="guide-session">Guide Session: Riwayat pribadi dan keamanan akun</div>
+
+  <div class="activity-label">AKTIVITAS 1 &gt; Melihat riwayat kehadiran pribadi</div>
+  <div class="steps">
+    <ol>
+      <li>Buka menu <strong>Kehadiran saya</strong>.</li>
+      <li>Saring berdasarkan status: Menunggu review, Disetujui, atau Ditolak.</li>
+      <li>Setiap kiriman yang ditolak menampilkan alasan penolakan dari pengelola kegiatan.</li>
+      <li>Gunakan tautan <strong>Export</strong> untuk mengunduh laporan kehadiran pribadi.</li>
+    </ol>
+  </div>
+
+  <div class="activity-label">AKTIVITAS 2 &gt; Mengganti kata sandi</div>
+  <div class="steps">
+    <ol>
+      <li>Buka menu <strong>Pengaturan</strong>.</li>
+      <li>Isi kata sandi saat ini, kata sandi baru (minimal 12 karakter), dan konfirmasi kata sandi baru.</li>
+      <li>Setelah berhasil, sesi di perangkat lain otomatis keluar &mdash; demi keamanan akun.</li>
+    </ol>
+  </div>
+
+  <div class="callout"><strong>Ringkasan peran Anggota.</strong> Lihat kegiatan &amp; proker &bull; Kirim kehadiran Hadir/Izin/Sakit &bull; Pantau riwayat kehadiran sendiri &bull; Lihat (tidak mengelola) keuangan &bull; Lupa kata sandi? Hubungi superadmin, tidak ada reset mandiri.</div>
+
+  <div class="footer-note"><span>User Guide KKNT Pak Bima &mdash; Anggota</span><span>4</span></div>
+</div>
+
+</body>
+</html>
