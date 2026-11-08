@@ -338,6 +338,7 @@ export function FileDropzone({
   name,
   accept,
   multiple = false,
+  required = false,
   onChange,
   buttonLabel = "Pilih file",
   className = "",
@@ -357,6 +358,7 @@ export function FileDropzone({
           name={name}
           accept={accept}
           multiple={multiple}
+          required={required}
           onChange={onChange}
         />
       </label>
