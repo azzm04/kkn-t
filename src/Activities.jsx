@@ -775,7 +775,9 @@ function AttendanceForm({ activity: a, reload }) {
   const { user } = useAuth(),
     s = useSubmit(),
     [kind, setKind] = useState("hadir"),
-    [override, setOverride] = useState(false);
+    [override, setOverride] = useState(false),
+    [photoPreview, setPhotoPreview] = useState(null); // {name, previewUrl}
+  const photoInputRef = React.useRef(null);
   const people = useResource(
     user.role === "superadmin" ? "/participants" : null,
   );
@@ -802,8 +804,15 @@ function AttendanceForm({ activity: a, reload }) {
         body: data,
       });
       el.reset();
+      if (photoPreview?.previewUrl) URL.revokeObjectURL(photoPreview.previewUrl);
+      setPhotoPreview(null);
       reload();
     }, "Kehadiran terkirim. Tunggu review pengelola kegiatan.");
+  }
+  function removePhoto() {
+    if (photoPreview?.previewUrl) URL.revokeObjectURL(photoPreview.previewUrl);
+    setPhotoPreview(null);
+    if (photoInputRef.current) photoInputRef.current.value = "";
   }
   return (
     <section className="panel">
@@ -892,25 +901,46 @@ function AttendanceForm({ activity: a, reload }) {
               }
             />
           </Field>
-          <Field
+          <FileDropzone
+            inputRef={photoInputRef}
+            name="photo"
+            accept="image/jpeg,image/png"
+            required={kind === "hadir"}
             label={`Foto bukti ${kind === "hadir" ? "(wajib)" : "(opsional)"}`}
             hint="Bukti bersifat privat. Jangan unggah informasi sensitif yang tidak diperlukan."
-          >
-            <input
-              type="file"
-              name="photo"
-              accept="image/jpeg,image/png"
-              required={kind === "hadir"}
-              onChange={(e) => {
-                const f = e.target.files[0];
-                e.target.setCustomValidity(
-                  f && f.size > 5 * 1024 * 1024
-                    ? "Ukuran foto maksimal 5 MB."
-                    : "",
-                );
-              }}
-            />
-          </Field>
+            buttonLabel={photoPreview ? "Ganti foto" : "Pilih foto"}
+            onChange={(e) => {
+              const f = e.target.files[0];
+              e.target.setCustomValidity(
+                f && f.size > 5 * 1024 * 1024
+                  ? "Ukuran foto maksimal 5 MB."
+                  : "",
+              );
+              if (!f) {
+                setPhotoPreview(null);
+                return;
+              }
+              if (photoPreview?.previewUrl) URL.revokeObjectURL(photoPreview.previewUrl);
+              setPhotoPreview({ name: f.name, previewUrl: URL.createObjectURL(f) });
+            }}
+          />
+          {photoPreview && (
+            <div className="doc-pending-grid attendance-photo-preview">
+              <div className="doc-pending-item">
+                <img src={photoPreview.previewUrl} alt={photoPreview.name} />
+                <button
+                  type="button"
+                  className="doc-pending-remove"
+                  onClick={removePhoto}
+                  aria-label={`Batalkan ${photoPreview.name}`}
+                  title={`Batalkan ${photoPreview.name}`}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+                <span className="doc-pending-name">{photoPreview.name}</span>
+              </div>
+            </div>
+          )}
           <Submit busy={s.busy}>Kirim kehadiran</Submit>
         </form>
       )}

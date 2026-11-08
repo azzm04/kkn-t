@@ -409,6 +409,15 @@ try {
     mimeType: "image/png",
     buffer: png,
   });
+  // Foto bukti kehadiran juga harus dapat preview + tombol batal, sama seperti dokumentasi.
+  await expect(page.locator(".attendance-photo-preview .doc-pending-item")).toHaveCount(1);
+  await page.waitForFunction(() => {
+    const img = document.querySelector(".attendance-photo-preview img");
+    return img && img.complete && img.naturalWidth > 0;
+  });
+  await expect(page.locator(".attendance-photo-preview")).toContainText("test-fixture.png");
+  await page.screenshot({ path: "/tmp/kknt-attendance-photo-preview.png", fullPage: true });
+  check("attendance proof photo shows preview with filename before submit");
   await page.getByRole("button", { name: "Kirim kehadiran" }).click();
   await expect(page.locator(".review-card")).toHaveCount(1);
   // Azzam adalah pembuat kegiatan ini, jadi kehadirannya sendiri otomatis disetujui
