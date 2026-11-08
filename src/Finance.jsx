@@ -17,6 +17,7 @@ import {
   ClipboardCheck,
   KeyRound,
   UserCog,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -38,6 +39,7 @@ import {
   dateTime,
   Button,
   PhotoViewer,
+  FilePicker,
 } from "./lib";
 
 export function Finance() {
@@ -731,41 +733,69 @@ function FinanceForm({ transaction: t, programs }) {
       <div className="form-divider" />
       <h3>Bukti transaksi</h3>
       {!!t?.files?.length && (
-        <div className="existing-files">
-          {t.files.map((f) => (
-            <label className="check-item" key={f.id}>
-              <input
-                type="checkbox"
-                checked={removed.includes(f.id)}
-                onChange={(e) =>
-                  setRemoved(
-                    e.target.checked
-                      ? [...removed, f.id]
-                      : removed.filter((id) => id !== f.id),
-                  )
-                }
-              />
-              <span>
-                Hapus{" "}
-                <a href={`/api/files/${f.id}`} target="_blank" rel="noreferrer">
+        <div className="doc-pending-grid existing-receipts">
+          {t.files.map((f) => {
+            const isImage = f.mime?.startsWith("image/");
+            const marked = removed.includes(f.id);
+            return (
+              <div
+                className={`doc-pending-item${marked ? " doc-pending-item-removed" : ""}`}
+                key={f.id}
+              >
+                {isImage ? (
+                  <PhotoViewer
+                    className="doc-thumb"
+                    src={`/api/files/${f.id}`}
+                    alt={f.name}
+                    title={f.name}
+                    eyebrow="BUKTI TRANSAKSI"
+                    buttonLabel="Lihat Bukti"
+                    thumbnail
+                  />
+                ) : (
+                  <a
+                    className="doc-pending-file-icon"
+                    href={`/api/files/${f.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={f.name}
+                  >
+                    <FileText size={28} aria-hidden="true" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className={`doc-pending-remove${marked ? " doc-pending-remove-active" : ""}`}
+                  onClick={() =>
+                    setRemoved(
+                      marked
+                        ? removed.filter((id) => id !== f.id)
+                        : [...removed, f.id],
+                    )
+                  }
+                  aria-label={marked ? `Batalkan penghapusan ${f.name}` : `Hapus ${f.name}`}
+                  title={marked ? `Batalkan penghapusan ${f.name}` : `Hapus ${f.name}`}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+                <span className="doc-pending-name">
+                  {marked ? "Akan dihapus: " : ""}
                   {f.name}
-                </a>
-              </span>
-            </label>
-          ))}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
-      <Field
+      <FilePicker
         label="Tambahkan bukti (opsional)"
         hint="Maksimal 3 bukti total. JPG, PNG, atau PDF, maksimal 5 MB per file. Bukti lama tetap tersimpan kecuali ditandai hapus."
-      >
-        <input
-          type="file"
-          name="receipts"
-          multiple
-          accept="image/jpeg,image/png,application/pdf"
-        />
-      </Field>
+        name="receipts"
+        accept="image/jpeg,image/png,application/pdf"
+        multiple
+        maxSizeBytes={5 * 1024 * 1024}
+        maxSizeLabel="5 MB"
+      />
       <div className="notice info">
         Perubahan nominal, keterangan, dan bukti akan masuk riwayat audit.
       </div>

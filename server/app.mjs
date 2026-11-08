@@ -59,7 +59,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   app.locals.db = db;
   app.locals.close = () => db.close();
   app.disable('x-powered-by');
-  app.use(helmet({ contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'upgrade-insecure-requests': null } }, strictTransportSecurity: process.env.NODE_ENV === 'production' ? undefined : false }));
+  app.use(helmet({ contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'media-src': ["'self'", 'blob:'], 'upgrade-insecure-requests': null } }, strictTransportSecurity: process.env.NODE_ENV === 'production' ? undefined : false }));
   app.use(express.json({ limit: '128kb' }));
   app.use(cookieParser());
   const origins = new Set(allowedOrigins || (process.env.ALLOWED_ORIGINS || 'http://127.0.0.1:4311,http://localhost:4311,http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173').split(',').map(x => x.trim()));

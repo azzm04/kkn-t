@@ -54,7 +54,10 @@ const page = await browser.newPage({
   timezoneId: "America/New_York",
 });
 page.setDefaultTimeout(12000);
-page.on("pageerror", (e) => errors.push(e.message));
+page.on("pageerror", (e) => { errors.push(e.message); console.log("PAGEERROR:", e.message); });
+page.on("console", (msg) => {
+  if (msg.type() === "error") console.log("CONSOLE ERROR:", msg.text());
+});
 const check = (label) => console.log(`PASS ${label}`);
 const goto = async (route) => {
   await page.goto(origin + route);
@@ -410,13 +413,13 @@ try {
     buffer: png,
   });
   // Foto bukti kehadiran juga harus dapat preview + tombol batal, sama seperti dokumentasi.
-  await expect(page.locator(".attendance-photo-preview .doc-pending-item")).toHaveCount(1);
+  await expect(page.locator(".attendance-photo-picker .doc-pending-item")).toHaveCount(1);
   await page.waitForFunction(() => {
-    const img = document.querySelector(".attendance-photo-preview img");
+    const img = document.querySelector(".attendance-photo-picker img");
     return img && img.complete && img.naturalWidth > 0;
   });
-  await expect(page.locator(".attendance-photo-preview")).toContainText("test-fixture.png");
-  await page.screenshot({ path: "/tmp/kknt-attendance-photo-preview.png", fullPage: true });
+  await expect(page.locator(".attendance-photo-picker")).toContainText("test-fixture.png");
+  await page.screenshot({ path: "/tmp/kknt-attendance-photo-picker.png", fullPage: true });
   check("attendance proof photo shows preview with filename before submit");
   await page.getByRole("button", { name: "Kirim kehadiran" }).click();
   await expect(page.locator(".review-card")).toHaveCount(1);
@@ -500,6 +503,11 @@ try {
     mimeType: "image/png",
     buffer: png,
   });
+  // Bukti transaksi juga harus dapat preview + tombol batal sebelum submit (komponen reusable).
+  await expect(page.locator(".editor-panel .doc-pending-item")).toHaveCount(1);
+  await expect(page.locator(".editor-panel .doc-pending-item")).toContainText("bukti-test.png");
+  check("transaction proof shows preview with filename before submit");
+  await page.screenshot({ path: "/tmp/kknt-transaction-receipt-preview.png", fullPage: true });
   await page.getByRole("button", { name: "Publikasikan transaksi" }).click();
   await page.waitForURL("**/app/anggaran");
   await expect(
@@ -604,7 +612,9 @@ try {
     .locator(".transaction")
     .getByRole("link", { name: "Sunting" })
     .click();
-  await page.getByRole("checkbox", { name: "Hapus bukti-test.png" }).check();
+  await expect(page.locator(".existing-receipts .doc-pending-item")).toHaveCount(1);
+  await page.screenshot({ path: "/tmp/kknt-transaction-receipt-edit.png", fullPage: true });
+  await page.getByRole("button", { name: "Hapus bukti-test.png" }).click();
   await page.getByRole("button", { name: "Simpan perubahan" }).click();
   await page.waitForURL("**/app/anggaran");
   await expect(

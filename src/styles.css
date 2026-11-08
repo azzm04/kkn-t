@@ -1550,7 +1550,7 @@ a svg {
   gap: 10px;
   margin-top: -4px;
 }
-.attendance-photo-preview {
+.attendance-photo-picker .doc-pending-grid {
   grid-template-columns: 110px;
 }
 .doc-pending-item {
@@ -1568,6 +1568,13 @@ a svg {
   object-fit: cover;
   display: block;
 }
+.doc-pending-file-icon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--forest);
+}
 .doc-pending-remove {
   position: absolute;
   top: 4px;
@@ -1584,6 +1591,15 @@ a svg {
 }
 .doc-pending-remove:hover {
   background: var(--danger, #b3261e);
+}
+.doc-pending-remove-active {
+  background: var(--danger, #b3261e);
+}
+.doc-pending-item-removed {
+  opacity: 0.5;
+}
+.doc-pending-item-removed .doc-pending-name {
+  background: rgba(179, 38, 30, 0.85);
 }
 .doc-pending-name {
   position: absolute;
