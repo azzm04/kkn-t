@@ -4,6 +4,7 @@ import { chromium, expect } from "@playwright/test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { createApp } from "../server/app.mjs";
 const dataDir = mkdtempSync(path.join(tmpdir(), "kknt-ui-"));
@@ -22,9 +23,20 @@ function createFakeDrive() {
       files.set(fileId, { activityId, folderId, folderName, name, mime, buffer });
       return { fileId, folderId };
     },
-    async streamFile(fileId, res) {
+    async streamFile(fileId, res, range) {
       const file = files.get(fileId);
       if (!file) throw new Error("not found");
+      res.set("Accept-Ranges", "bytes");
+      if (range) {
+        const match = /bytes=(\d+)-(\d+)?/.exec(range);
+        const start = Number(match[1]);
+        const end = match[2] ? Number(match[2]) : file.buffer.length - 1;
+        res.status(206);
+        res.set("Content-Range", `bytes ${start}-${end}/${file.buffer.length}`);
+        res.set("Content-Length", String(end - start + 1));
+        res.end(file.buffer.subarray(start, end + 1));
+        return;
+      }
       res.end(file.buffer);
     },
     async deleteFile(fileId) { files.delete(fileId); },
@@ -329,6 +341,40 @@ try {
     .boundingBox();
   expect(desktopThumbBox.width).toBeGreaterThan(fullWidthBox.width * 0.4);
   expect(desktopThumbBox.width).toBeLessThan(fullWidthBox.width * 0.52);
+  // Upload video juga: thumbnail-nya harus seukuran thumbnail foto (bukan
+  // melebar sesuai dimensi asli video), dan videonya harus benar bisa diputar
+  // (regresi bug: CSS lupa target <video>, endpoint lupa dukung HTTP Range).
+  // Fixture video MP4 valid (bukan byte sintetis) agar browser benar memuat metadata.
+  const mp4 = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "sample.mp4"));
+  await page
+    .locator('input[name="photos"]')
+    .setInputFiles([{ name: "doc-video.mp4", mimeType: "video/mp4", buffer: mp4 }]);
+  await page.getByRole("button", { name: "Unggah dokumentasi" }).click();
+  await expect(page.locator(".doc-item")).toHaveCount(4);
+  const videoThumbBox = await page
+    .locator(".doc-item")
+    .first()
+    .locator(".photo-viewer-thumb")
+    .boundingBox();
+  // Thumbnail video harus proporsional sama dengan thumbnail foto, tidak
+  // melebar/menggelembung sesuai dimensi asli video.
+  expect(Math.abs(videoThumbBox.width - desktopThumbBox.width)).toBeLessThan(5);
+  expect(Math.abs(videoThumbBox.height - desktopThumbBox.height)).toBeLessThan(5);
+  await page
+    .locator(".doc-item")
+    .first()
+    .getByRole("button", { name: "Lihat Foto" })
+    .click();
+  const videoModal = page.getByRole("dialog");
+  await expect(videoModal.locator("video.evidence-photo")).toBeVisible();
+  await page.waitForFunction(() => {
+    const video = document.querySelector("video.evidence-photo");
+    return video && video.readyState >= 2; // HAVE_CURRENT_DATA: metadata+data termuat
+  });
+  await page.screenshot({ path: "/tmp/kknt-doc-video-modal.png" });
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: "/tmp/kknt-doc-grid-with-video.png" });
+  check("video documentation thumbnail sized correctly and playable (Range support)");
   await page.setViewportSize({ width: 768, height: 1024 });
   await noOverflow();
   const docGridBox = await page.locator(".doc-grid").boundingBox();

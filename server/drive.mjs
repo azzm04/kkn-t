@@ -69,8 +69,19 @@ export function createDrive({
     return { fileId: response.data.id, folderId };
   }
 
-  async function streamFile(fileId, res) {
-    const response = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'stream' });
+  async function streamFile(fileId, res, range) {
+    // HTTP Range diperlukan browser (khususnya di HP) untuk memutar video —
+    // tanpa ini banyak browser mobile menolak memainkan video sama sekali.
+    const options = range ? { headers: { Range: range } } : {};
+    const response = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'stream', ...options });
+    res.set('Accept-Ranges', 'bytes');
+    if (range && response.status === 206) {
+      res.status(206);
+      const contentRange = response.headers.get('content-range');
+      const contentLength = response.headers.get('content-length');
+      if (contentRange) res.set('Content-Range', contentRange);
+      if (contentLength) res.set('Content-Length', contentLength);
+    }
     await new Promise((resolve, reject) => {
       response.data.on('end', resolve).on('error', reject).pipe(res);
     });

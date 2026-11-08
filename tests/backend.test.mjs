@@ -34,9 +34,20 @@ function createFakeDrive() {
       folders.add(folderId);
       return { fileId, folderId };
     },
-    async streamFile(fileId, res) {
+    async streamFile(fileId, res, range) {
       const file = files.get(fileId);
       if (!file) throw new Error('not found');
+      res.set('Accept-Ranges', 'bytes');
+      if (range) {
+        const match = /bytes=(\d+)-(\d+)?/.exec(range);
+        const start = Number(match[1]);
+        const end = match[2] ? Number(match[2]) : file.buffer.length - 1;
+        res.status(206);
+        res.set('Content-Range', `bytes ${start}-${end}/${file.buffer.length}`);
+        res.set('Content-Length', String(end - start + 1));
+        res.end(file.buffer.subarray(start, end + 1));
+        return;
+      }
       res.end(file.buffer);
     },
     async deleteFile(fileId) { files.delete(fileId); folders.delete(fileId); },
@@ -541,6 +552,13 @@ test('isolated real SQLite backend integration', async t => {
     assert.equal(detail.documentation.length, 4);
     assert.ok(detail.documentation.every(d => d.id > 0 && d.uploaderName && d.mime === 'image/png'));
     await request(`/api/documentation/${detail.documentation[0].id}/file`, { cookie: outsider.cookie, raw: true });
+    // Streaming harus dukung HTTP Range (wajib buat video bisa diputar di banyak browser mobile).
+    const rangeResponse = await fetch(`${base}/api/documentation/${detail.documentation[0].id}/file`, { headers: { Cookie: outsider.cookie, Range: 'bytes=0-9' } });
+    assert.equal(rangeResponse.status, 206);
+    assert.equal(rangeResponse.headers.get('accept-ranges'), 'bytes');
+    assert.ok(rangeResponse.headers.get('content-range'));
+    const rangeBytes = Buffer.from(await rangeResponse.arrayBuffer());
+    assert.equal(rangeBytes.length, 10);
     // Dokumentasi benar-benar diteruskan ke "Drive" (fake), bukan disimpan di tabel files.
     assert.equal(drive.files.size, 4);
     for (const file of drive.files.values()) assert.equal(file.activityId, docEvent.id);
