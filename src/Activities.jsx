@@ -481,7 +481,8 @@ function DocumentationSection({ activity: a, reload }) {
             <figure className="doc-item" key={d.id}>
               <PhotoViewer
                 className="doc-thumb"
-                src={`/api/files/${d.fileId}`}
+                src={`/api/documentation/${d.id}/file`}
+                isVideo={d.mime?.startsWith("video/")}
                 alt={d.caption || `Dokumentasi oleh ${d.uploaderName}`}
                 title={d.caption || "Dokumentasi kegiatan"}
                 eyebrow="DOKUMENTASI"
@@ -519,18 +520,18 @@ function DocumentationSection({ activity: a, reload }) {
           <ErrorNotice message={s.error} />
           <Success message={s.success} />
           <FileDropzone
-            label="Tambah foto dokumentasi"
-            hint="Format JPG atau PNG, maksimal 5 MB per foto. Bisa pilih beberapa sekaligus."
+            label="Tambah foto/video dokumentasi"
+            hint="Format JPG, PNG, MP4, atau WebM, maksimal 200 MB per berkas. Bisa pilih beberapa sekaligus."
             buttonLabel={fileNames.length ? "Ganti file" : "Pilih file"}
             inputRef={inputRef}
             name="photos"
-            accept="image/jpeg,image/png"
+            accept="image/jpeg,image/png,video/mp4,video/webm"
             multiple
             onChange={(e) => {
               const files = Array.from(e.target.files);
-              const tooBig = files.find((f) => f.size > 5 * 1024 * 1024);
+              const tooBig = files.find((f) => f.size > 200 * 1024 * 1024);
               e.target.setCustomValidity(
-                tooBig ? "Setiap foto maksimal 5 MB." : "",
+                tooBig ? "Setiap berkas maksimal 200 MB." : "",
               );
               setFileNames(files.map((f) => f.name));
             }}
@@ -539,7 +540,7 @@ function DocumentationSection({ activity: a, reload }) {
             <p className="file-dropzone-selected">
               {fileNames.length === 1
                 ? fileNames[0]
-                : `${fileNames.length} foto dipilih: ${fileNames.join(", ")}`}
+                : `${fileNames.length} berkas dipilih: ${fileNames.join(", ")}`}
             </p>
           )}
           <Field label="Keterangan (opsional)">

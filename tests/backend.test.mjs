@@ -16,10 +16,32 @@ const form = (fields, files = []) => {
   for (const [key, bytes, name = 'bukti.png'] of files) body.append(key, new Blob([bytes]), name);
   return body;
 };
+// Fake Google Drive in-memory: tidak ada network call nyata di test, tapi tetap
+// menjalankan kontrak yang sama (folder per kegiatan, upload, stream, delete).
+function createFakeDrive() {
+  const files = new Map();
+  let nextId = 1;
+  return {
+    enabled: true,
+    files,
+    async uploadFile({ activityId, folderName, name, mime, buffer }) {
+      const fileId = `fake-${nextId++}`;
+      files.set(fileId, { activityId, folderName, name, mime, buffer });
+      return { fileId, folderId: `folder-${activityId}` };
+    },
+    async streamFile(fileId, res) {
+      const file = files.get(fileId);
+      if (!file) throw new Error('not found');
+      res.end(file.buffer);
+    },
+    async deleteFile(fileId) { files.delete(fileId); },
+  };
+}
 
 test('isolated real SQLite backend integration', async t => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'kknt-backend-'));
-  let app = createApp({ dataDir });
+  const drive = createFakeDrive();
+  let app = createApp({ dataDir, drive });
   let server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   let base = `http://127.0.0.1:${server.address().port}`;
@@ -496,11 +518,20 @@ test('isolated real SQLite backend integration', async t => {
     await request(`/api/documentation/${pddDoc.id}`, { cookie: pdd.cookie, method: 'DELETE' });
     await request(`/api/activities/${docEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
     await request(`/api/activities/${docEvent.id}/documentation`, { cookie: admin.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 201 });
+    // Dokumentasi diteruskan ke Drive, jadi boleh berisi video singkat (bukan hanya foto).
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42', 'latin1'), Buffer.alloc(16)]);
+    const videoAdded = (await request(`/api/activities/${docEvent.id}/documentation`, { cookie: chair.cookie, method: 'POST', body: form({}, [['photos', mp4, 'klip.mp4']]), status: 201 })).body;
+    const videoDoc = videoAdded.documentation.find(d => d.mime === 'video/mp4');
+    assert.ok(videoDoc, 'video MP4 harus diterima dan dideteksi mime-nya');
+    await request(`/api/documentation/${videoDoc.id}`, { cookie: chair.cookie, method: 'DELETE' });
     // Any authenticated member sees documentation and can fetch files.
     const detail = (await request(`/api/activities/${docEvent.id}`, { cookie: outsider.cookie })).body;
     assert.equal(detail.documentation.length, 4);
-    assert.ok(detail.documentation.every(d => d.fileId > 0 && d.uploaderName));
-    await request(`/api/files/${detail.documentation[0].fileId}`, { cookie: outsider.cookie, raw: true });
+    assert.ok(detail.documentation.every(d => d.id > 0 && d.uploaderName && d.mime === 'image/png'));
+    await request(`/api/documentation/${detail.documentation[0].id}/file`, { cookie: outsider.cookie, raw: true });
+    // Dokumentasi benar-benar diteruskan ke "Drive" (fake), bukan disimpan di tabel files.
+    assert.equal(drive.files.size, 4);
+    for (const file of drive.files.values()) assert.equal(file.activityId, docEvent.id);
     // Outsider cannot delete; uploader can delete own; coordinator/BPH/admin can moderate.
     const ownDoc = added.documentation[0];
     await request(`/api/documentation/${ownDoc.id}`, { cookie: outsider.cookie, method: 'DELETE', status: 403 });
@@ -512,6 +543,8 @@ test('isolated real SQLite backend integration', async t => {
     remaining = (await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation;
     await request(`/api/documentation/${remaining[0].id}`, { cookie: admin.cookie, method: 'DELETE' });
     assert.equal((await request(`/api/activities/${docEvent.id}`, { cookie: chair.cookie })).body.documentation.length, 0);
+    // Penghapusan dokumentasi juga menghapus file-nya dari Drive, bukan hanya metadata.
+    assert.equal(drive.files.size, 0);
     // PDD can also document activities without a program; ordinary members cannot.
     const generalEvent = await postEvent(chair);
     await request(`/api/activities/${generalEvent.id}/documentation`, { cookie: programMember.cookie, method: 'POST', body: form({}, [['photos', png]]), status: 403 });
@@ -530,7 +563,7 @@ test('isolated real SQLite backend integration', async t => {
   await t.test('SQLite survives app recreation without reseeding credentials or data', async () => {
     const original = readFileSync(credentialPath);
     await new Promise(resolve => server.close(resolve)); app.locals.close();
-    app = createApp({ dataDir }); server = app.listen(0, '127.0.0.1');
+    app = createApp({ dataDir, drive }); server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve)); base = `http://127.0.0.1:${server.address().port}`;
     assert.deepEqual(readFileSync(credentialPath), original);
     const persisted = (await request('/api/finance', { cookie: admin.cookie })).body; assert.equal(persisted.balance, 75000);
@@ -546,4 +579,26 @@ test('isolated real SQLite backend integration', async t => {
     }
     assert.equal(limited, true);
   });
+});
+
+test('documentation upload fails cleanly when Google Drive is not configured', async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'kknt-backend-nodrive-'));
+  const app = createApp({ dataDir, drive: { enabled: false } });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const credentials = new Map(readFileSync(path.join(dataDir, 'initial-credentials.csv'), 'utf8').trim().split('\n').slice(1).map(line => { const values = JSON.parse(`[${line}]`); return [values[1], values[2]]; }));
+    const [username, password] = [...credentials.entries()][0];
+    const loginResponse = await fetch(base + '/api/auth/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+    const cookie = loginResponse.headers.get('set-cookie').split(';')[0];
+    const next = randomBytes(22).toString('base64url');
+    await fetch(base + '/api/auth/password', { method: 'POST', headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ currentPassword: password, newPassword: next }) });
+    const activity = await fetch(base + '/api/activities', { method: 'POST', headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Kegiatan uji', description: 'fixture', type: 'rapat', programId: null, location: 'Lokasi', startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), notes: '', targetType: 'all', targetIds: [] }) }).then(r => r.json());
+    const body = form({}, [['photos', png]]);
+    const response = await fetch(`${base}/api/activities/${activity.id}/documentation`, { method: 'POST', headers: { Cookie: cookie, Origin: origin }, body });
+    assert.equal(response.status, 503);
+  } finally {
+    await new Promise(resolve => server.close(resolve)); app.locals.close(); rmSync(dataDir, { recursive: true, force: true });
+  }
 });

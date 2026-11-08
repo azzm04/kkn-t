@@ -21,6 +21,17 @@ export function openStore(dataDir, rosterPath) {
   const dbPath = path.join(dataDir, 'kknt.sqlite');
   const db = new DatabaseSync(dbPath);
   chmodSync(dbPath, 0o600);
+  // Migrasi: skema documentation lama (foto disimpan sebagai BLOB via FK files.fileId)
+  // diganti jadi referensi Google Drive (driveFileId). Tabel lama selalu kosong di
+  // semua instalasi yang pernah berjalan sampai migrasi ini dibuat, jadi drop aman
+  // tanpa kehilangan data nyata — bukan migrasi data, hanya penggantian skema kosong.
+  const legacyDocumentation = db.prepare("SELECT 1 FROM pragma_table_info('documentation') WHERE name='fileId'").get();
+  if (legacyDocumentation) {
+    const count = db.prepare('SELECT COUNT(*) n FROM documentation').get().n;
+    if (count === 0) db.exec('DROP TABLE documentation');
+    // else: ada data lama dari instalasi yang sempat dipakai sebelum migrasi ini —
+    // tidak didrop otomatis, biarkan gagal terlihat jelas daripada diam-diam kehilangan data.
+  }
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, password TEXT NOT NULL, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS programs(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
@@ -28,7 +39,7 @@ export function openStore(dataDir, rosterPath) {
     CREATE TABLE IF NOT EXISTS attendance(id INTEGER PRIMARY KEY, activityId INTEGER NOT NULL REFERENCES activities(id), userId INTEGER NOT NULL REFERENCES users(id), data TEXT NOT NULL, UNIQUE(activityId,userId));
     CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), activityId INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE, data TEXT NOT NULL, readAt TEXT);
-    CREATE TABLE IF NOT EXISTS documentation(id INTEGER PRIMARY KEY, activityId INTEGER NOT NULL REFERENCES activities(id), fileId INTEGER NOT NULL REFERENCES files(id), data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS documentation(id INTEGER PRIMARY KEY, activityId INTEGER NOT NULL REFERENCES activities(id), driveFileId TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, entityId INTEGER NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, actorId INTEGER REFERENCES users(id), action TEXT NOT NULL, entityType TEXT NOT NULL, entityId INTEGER, details TEXT NOT NULL, createdAt TEXT NOT NULL);
