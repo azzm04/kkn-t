@@ -389,7 +389,7 @@ test('isolated real SQLite backend integration', async t => {
     await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ title: 'Uji ubah' }, [['receipts', png]]), status: 400 });
     await request(`/api/finance/${finance.id}`, { cookie: treasurer.cookie, method: 'PATCH', body: form({ removeFileIds: [999999] }), status: 400 });
     await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, Array.from({ length: 4 }, () => ['receipts', png])), status: 400 });
-    const huge = Buffer.alloc(5 * 1024 * 1024 + 1); png.copy(huge);
+    const huge = Buffer.alloc(20 * 1024 * 1024 + 1); png.copy(huge);
     await request('/api/finance', { cookie: treasurer.cookie, method: 'POST', body: form(fields, [['receipts', huge]]), status: 413 });
   });
   await t.test('finance public-to-authenticated receipts, preserved attachments, audited edits and totals', async () => {

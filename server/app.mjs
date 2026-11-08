@@ -362,6 +362,10 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   });
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 3, fields: 20, fieldSize: 100000, parts: 24 } });
+  // Bukti transaksi (nota/kuitansi foto kamera) butuh batas lebih besar
+  // daripada foto bukti kehadiran, karena hasil foto kamera HP modern > 5MB.
+  const MAX_RECEIPT_FILE = 20 * 1024 * 1024;
+  const uploadReceipts = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_RECEIPT_FILE, files: 3, fields: 20, fieldSize: 100000, parts: 24 } });
   // Dokumentasi diteruskan langsung ke Google Drive (tidak disimpan di server),
   // jadi batas ukurannya jauh lebih besar dan boleh berisi video singkat.
   const MAX_DOC_FILE = 200 * 1024 * 1024;
@@ -537,8 +541,8 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     });
     res.status(old ? 200 : 201).json(result);
   }
-  app.post('/api/finance', auth, changedPassword, financeAccess, upload.array('receipts', 3), financeWrite);
-  app.patch('/api/finance/:id', auth, changedPassword, financeAccess, upload.array('receipts', 3), financeWrite);
+  app.post('/api/finance', auth, changedPassword, financeAccess, uploadReceipts.array('receipts', 3), financeWrite);
+  app.patch('/api/finance/:id', auth, changedPassword, financeAccess, uploadReceipts.array('receipts', 3), financeWrite);
   app.delete('/api/finance/:id', auth, changedPassword, financeAccess, (req, res) => {
     const row = get('transactions', integer(req.params.id)) || fail(404, 'Transaksi tidak ditemukan.');
     if (row.deletedAt) fail(409, 'Transaksi sudah berada di sampah.');
