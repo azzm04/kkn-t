@@ -315,11 +315,28 @@ try {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
     "base64",
   );
+  // Pilih 4 file dulu, cek preview thumbnail muncul untuk tiap file, lalu
+  // batalkan 1 (via tombol X per item) sebelum submit — regresi bug "ngga
+  // bisa preview/hapus file sebelum upload, dropzone-nya kaku".
   await page.locator('input[name="photos"]').setInputFiles([
     { name: "doc-1.png", mimeType: "image/png", buffer: png },
     { name: "doc-2.png", mimeType: "image/png", buffer: png },
     { name: "doc-3.png", mimeType: "image/png", buffer: png },
+    { name: "doc-to-cancel.png", mimeType: "image/png", buffer: png },
   ]);
+  await expect(page.locator(".doc-pending-item")).toHaveCount(4);
+  await page.waitForFunction(() => {
+    const imgs = document.querySelectorAll(".doc-pending-item img");
+    return imgs.length === 4 && Array.from(imgs).every((img) => img.complete && img.naturalWidth > 0);
+  });
+  await page.screenshot({ path: "/tmp/kknt-doc-pending-preview.png", fullPage: true });
+  await page
+    .locator(".doc-pending-item", { hasText: "doc-to-cancel.png" })
+    .getByRole("button", { name: /Batalkan/ })
+    .click();
+  await expect(page.locator(".doc-pending-item")).toHaveCount(3);
+  await expect(page.locator(".doc-pending-item", { hasText: "doc-to-cancel.png" })).toHaveCount(0);
+  check("documentation upload shows per-file preview and allows cancelling one before submit");
   await page.screenshot({ path: "/tmp/kknt-doc-dropzone-filled.png", fullPage: true });
   await page.getByRole("button", { name: "Unggah dokumentasi" }).click();
   await expect(page.locator(".doc-item")).toHaveCount(3);
