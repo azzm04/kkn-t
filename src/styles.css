@@ -241,7 +241,8 @@ a svg {
   background: var(--sage);
   cursor: pointer;
 }
-.photo-viewer-thumb img {
+.photo-viewer-thumb img,
+.photo-viewer-thumb video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -249,7 +250,9 @@ a svg {
   transition: transform 0.2s;
 }
 .photo-viewer-thumb:hover img,
-.photo-viewer-thumb:focus-visible img {
+.photo-viewer-thumb:focus-visible img,
+.photo-viewer-thumb:hover video,
+.photo-viewer-thumb:focus-visible video {
   transform: scale(1.03);
 }
 .photo-viewer-thumb-overlay {

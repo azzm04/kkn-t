@@ -486,7 +486,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.set('Content-Security-Policy', "default-src 'none'; sandbox");
     res.set('Cache-Control', 'private, max-age=300');
     res.type(row.mime);
-    try { await drive.streamFile(row.driveFileId, res); } catch { if (!res.headersSent) fail(502, 'Gagal mengambil berkas dari Google Drive.'); else res.end(); }
+    try { await drive.streamFile(row.driveFileId, res, req.headers.range); } catch { if (!res.headersSent) fail(502, 'Gagal mengambil berkas dari Google Drive.'); else res.end(); }
   });
   app.delete('/api/documentation/:id', auth, changedPassword, async (req, res) => {
     const row = db.prepare('SELECT id,data,driveFileId,driveFolderId,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
