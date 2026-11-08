@@ -140,6 +140,7 @@ export function PhotoViewer({
   ariaLabel,
   className = "",
   thumbnail = false,
+  isVideo = false,
 }) {
   const [open, setOpen] = useState(false);
   const closeButton = React.useRef(null);
@@ -173,7 +174,11 @@ export function PhotoViewer({
           aria-haspopup="dialog"
           aria-label={ariaLabel || buttonLabel}
         >
-          <img src={src} alt={alt} loading="lazy" />
+          {isVideo ? (
+            <video src={src} muted preload="metadata" />
+          ) : (
+            <img src={src} alt={alt} loading="lazy" />
+          )}
           <span className="photo-viewer-thumb-overlay">
             <Eye size={16} aria-hidden="true" /> {buttonLabel}
           </span>
@@ -231,7 +236,11 @@ export function PhotoViewer({
               </div>
             </header>
             <div className="photo-modal-canvas">
-              <img className="evidence-photo" src={src} alt={alt} />
+              {isVideo ? (
+                <video className="evidence-photo" src={src} controls autoPlay />
+              ) : (
+                <img className="evidence-photo" src={src} alt={alt} />
+              )}
             </div>
           </section>
         </div>

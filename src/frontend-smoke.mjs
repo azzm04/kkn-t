@@ -8,7 +8,28 @@ import { randomBytes } from "node:crypto";
 import { createApp } from "../server/app.mjs";
 const dataDir = mkdtempSync(path.join(tmpdir(), "kknt-ui-"));
 const origin = "http://127.0.0.1:4315";
-const app = createApp({ dataDir, allowedOrigins: [origin] });
+// Fake Google Drive in-memory: smoke test ini tidak punya credential nyata,
+// tapi tetap menjalankan kontrak upload/stream/delete yang sama.
+function createFakeDrive() {
+  const files = new Map();
+  let nextId = 1;
+  return {
+    enabled: true,
+    files,
+    async uploadFile({ activityId, folderName, name, mime, buffer }) {
+      const fileId = `fake-${nextId++}`;
+      files.set(fileId, { activityId, folderName, name, mime, buffer });
+      return { fileId, folderId: `folder-${activityId}` };
+    },
+    async streamFile(fileId, res) {
+      const file = files.get(fileId);
+      if (!file) throw new Error("not found");
+      res.end(file.buffer);
+    },
+    async deleteFile(fileId) { files.delete(fileId); },
+  };
+}
+const app = createApp({ dataDir, allowedOrigins: [origin], drive: createFakeDrive() });
 const server = await new Promise((resolve) => {
   const s = app.listen(4315, "127.0.0.1", () => resolve(s));
 });
@@ -288,6 +309,12 @@ try {
   await page.screenshot({ path: "/tmp/kknt-doc-dropzone-filled.png", fullPage: true });
   await page.getByRole("button", { name: "Unggah dokumentasi" }).click();
   await expect(page.locator(".doc-item")).toHaveCount(3);
+  // Pastikan thumbnail benar-benar ter-load (bukan broken image) sebelum screenshot/measure.
+  await page.waitForFunction(() => {
+    const imgs = document.querySelectorAll(".doc-item img");
+    if (imgs.length !== 3) return false;
+    return Array.from(imgs).every((img) => img.complete && img.naturalWidth > 0);
+  });
   await noOverflow();
   await page.screenshot({ path: "/tmp/kknt-doc-grid-desktop.png" });
   const detailGridBox = await page.locator(".detail-grid").boundingBox();

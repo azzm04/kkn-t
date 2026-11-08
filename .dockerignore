@@ -5,3 +5,4 @@ data/runtime
 .env
 artifacts
 test-results
+secrets

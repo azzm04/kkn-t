@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { openStore, now, hashPassword, checkPassword, digest } from './db.mjs';
 import { sendReport } from './reports.mjs';
+import { createDrive } from './drive.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const wibFormatter = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
@@ -50,9 +51,10 @@ const approveActivity = (user, activity) => user && (user.role === 'superadmin' 
 const inspectActivity = (user, activity) => privileged(user) || user?.id === activity.creatorId;
 const eligible = (user, activity) => Boolean(user?.active && (activity.targetType === 'all' || (activity.targetType === 'division' && activity.targetIds.some(target => matchesDivisionTarget(user, target))) || (activity.targetType === 'program' && activity.targetIds.some(id => user.programIds.includes(id))) || (activity.targetType === 'members' && activity.targetIds.includes(user.id))));
 
-export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'data/runtime'), rosterPath = path.join(root, 'data/roster.json'), allowedOrigins } = {}) {
+export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'data/runtime'), rosterPath = path.join(root, 'data/roster.json'), allowedOrigins, drive: driveOverride } = {}) {
   const store = openStore(dataDir, rosterPath);
   const { db, user, users, get, all, insert, update, audit, atomic, unpack } = store;
+  const drive = driveOverride || createDrive();
   const app = express();
   app.locals.db = db;
   app.locals.close = () => db.close();
@@ -87,7 +89,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   const notificationView = row => ({ ...JSON.parse(row.data), id: Number(row.id), activityId: Number(row.activityId), readAt: row.readAt || null });
   const notificationRows = userId => db.prepare('SELECT id,activityId,data,readAt FROM notifications WHERE userId=? ORDER BY id DESC LIMIT 30').all(userId).map(notificationView);
   const attendanceView = row => ({ ...row, userName: user(row.userId)?.name || row.userName, reviewerName: row.reviewerId ? user(row.reviewerId)?.name || row.reviewerName : null });
-  const documentationRows = activityId => db.prepare('SELECT id,data,fileId FROM documentation WHERE activityId=? ORDER BY id DESC').all(activityId).map(r => { const d = JSON.parse(r.data); return { id: Number(r.id), fileId: Number(r.fileId), uploaderId: d.uploaderId, uploaderName: user(d.uploaderId)?.name || d.uploaderName, caption: d.caption || '', createdAt: d.createdAt }; });
+  const documentationRows = activityId => db.prepare('SELECT id,data,mime FROM documentation WHERE activityId=? ORDER BY id DESC').all(activityId).map(r => { const d = JSON.parse(r.data); return { id: Number(r.id), mime: r.mime, uploaderId: d.uploaderId, uploaderName: user(d.uploaderId)?.name || d.uploaderName, caption: d.caption || '', createdAt: d.createdAt }; });
   const activityView = (a, current, detail = false) => {
     const result = { ...a, creatorName: user(a.creatorId)?.name || a.creatorName };
     // Individual invitation identities are not public organization metadata.
@@ -335,34 +337,39 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const result = atomic(() => { const saved = update('activities', old.id, { ...old, ...data, updatedAt: now() }); audit(req.user.id, 'activity.update', 'activity', old.id, { before: old, after: saved }); return saved; });
     res.json(activityView(result, req.user));
   });
-  app.delete('/api/activities/:id', auth, changedPassword, (req, res) => {
+  app.delete('/api/activities/:id', auth, changedPassword, async (req, res) => {
     const target = activity(req.params.id);
     if (!manageActivity(req.user, target)) fail(403, 'Hanya pembuat kegiatan atau superadmin dapat menghapus.');
     const attendanceRows = db.prepare('SELECT id,data FROM attendance WHERE activityId=?').all(target.id).map(unpack);
     // Deleting an activity that already has attendance records erases kehadiran — restrict to superadmin.
     if (attendanceRows.length && req.user.role !== 'superadmin') fail(409, 'Kegiatan sudah memiliki data absensi. Minta superadmin untuk menghapus.');
+    const docDriveFileIds = db.prepare('SELECT driveFileId FROM documentation WHERE activityId=?').all(target.id).map(r => r.driveFileId);
     atomic(() => {
       const ids = attendanceRows.map(row => row.id);
       if (ids.length) db.prepare(`DELETE FROM files WHERE kind='attendance' AND entityId IN (${ids.map(() => '?').join(',')})`).run(...ids);
       db.prepare('DELETE FROM attendance WHERE activityId=?').run(target.id);
-      const docFileIds = db.prepare('SELECT fileId FROM documentation WHERE activityId=?').all(target.id).map(r => r.fileId);
       db.prepare('DELETE FROM documentation WHERE activityId=?').run(target.id);
-      if (docFileIds.length) db.prepare(`DELETE FROM files WHERE id IN (${docFileIds.map(() => '?').join(',')})`).run(...docFileIds);
       db.prepare('DELETE FROM activities WHERE id=?').run(target.id);
-      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length, removedDocumentation: docFileIds.length });
+      audit(req.user.id, 'activity.delete', 'activity', target.id, { activity: target, removedAttendance: attendanceRows.length, removedDocumentation: docDriveFileIds.length });
     });
+    if (drive.enabled) await Promise.all(docDriveFileIds.map(id => drive.deleteFile(id)));
     res.json({ ok: true });
   });
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 3, fields: 20, fieldSize: 100000, parts: 24 } });
-  const uploadDocs = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 10, fields: 20, fieldSize: 100000, parts: 32 } });
-  function validateFile(file, allowPDF = false) {
+  // Dokumentasi diteruskan langsung ke Google Drive (tidak disimpan di server),
+  // jadi batas ukurannya jauh lebih besar dan boleh berisi video singkat.
+  const MAX_DOC_FILE = 200 * 1024 * 1024;
+  const uploadDocs = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_DOC_FILE, files: 10, fields: 20, fieldSize: 100000, parts: 32 } });
+  function validateFile(file, { allowPDF = false, allowVideo = false } = {}) {
     const bytes = file.buffer;
     let mime;
     if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) mime = 'image/png';
     else if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = 'image/jpeg';
     else if (allowPDF && bytes.length >= 5 && bytes.subarray(0, 5).toString() === '%PDF-') mime = 'application/pdf';
-    if (!mime) fail(400, allowPDF ? 'Bukti harus JPG, PNG, atau PDF yang valid.' : 'Foto harus JPG atau PNG yang valid.');
+    else if (allowVideo && bytes.length >= 12 && bytes.subarray(4, 8).toString('latin1') === 'ftyp') mime = 'video/mp4';
+    else if (allowVideo && bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) mime = 'video/webm';
+    if (!mime) fail(400, allowVideo ? 'Dokumentasi harus JPG, PNG, MP4, atau WebM yang valid.' : allowPDF ? 'Bukti harus JPG, PNG, atau PDF yang valid.' : 'Foto harus JPG atau PNG yang valid.');
     return { name: path.basename(file.originalname).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 180) || 'lampiran', mime, bytes };
   }
   function saveFile(file, kind, entityId) {
@@ -437,46 +444,53 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     if (file.kind === 'attendance') {
       const row = get('attendance', file.entityId);
       if (!row || !(row.userId === req.user.id || inspectActivity(req.user, activity(row.activityId)))) fail(403, 'Tidak berhak mengakses bukti absensi ini.');
-    } else if (file.kind === 'documentation') {
-      // Documentation photos are visible to any authenticated member (transparansi tim).
-      if (!db.prepare('SELECT id FROM documentation WHERE fileId=?').get(file.id)) fail(404, 'Berkas tidak ditemukan.');
     } else if (file.kind !== 'finance' || !get('transactions', file.entityId) || get('transactions', file.entityId).deletedAt) fail(404, 'Berkas tidak ditemukan.');
     res.set('Content-Security-Policy', "default-src 'none'; sandbox");
     res.attachment(file.name).type(file.mime).send(Buffer.from(file.bytes));
   });
   app.get('/api/activities/:id/documentation', auth, (req, res) => res.json(documentationRows(activity(req.params.id).id)));
-  app.post('/api/activities/:id/documentation', auth, changedPassword, uploadDocs.array('photos', 10), (req, res) => {
+  // Dokumentasi tidak disimpan di server: tiap foto/video diteruskan (stream) langsung
+  // ke Google Drive via service account, server hanya menyimpan metadata (driveFileId dst).
+  app.post('/api/activities/:id/documentation', auth, changedPassword, uploadDocs.array('photos', 10), async (req, res) => {
     const a = activity(req.params.id);
     if (!canDocument(req.user, a)) fail(403, 'Hanya Divisi PDD, anggota program terkait, koordinator, BPH, atau superadmin yang dapat menambah dokumentasi.');
-    if (!req.files?.length) fail(400, 'Pilih setidaknya satu foto dokumentasi.');
+    if (!req.files?.length) fail(400, 'Pilih setidaknya satu foto atau video dokumentasi.');
+    if (!drive.enabled) fail(503, 'Penyimpanan dokumentasi (Google Drive) belum dikonfigurasi di server.');
     const existing = db.prepare('SELECT COUNT(*) AS n FROM documentation WHERE activityId=?').get(a.id).n;
-    if (existing + req.files.length > 50) fail(400, 'Maksimal 50 foto dokumentasi per kegiatan.');
+    if (existing + req.files.length > 50) fail(400, 'Maksimal 50 foto/video dokumentasi per kegiatan.');
     const caption = text(req.body.caption, 'Keterangan', 500);
-    const photos = req.files.map(f => validateFile(f));
-    const result = atomic(() => {
-      const created = photos.map(photo => {
-        // Save the file first so the documentation row can satisfy the NOT NULL fileId FK,
-        // then backfill the file's entityId to point at the documentation row.
-        const fileId = saveFile(photo, 'documentation', 0);
-        const id = Number(db.prepare('INSERT INTO documentation(activityId,fileId,data) VALUES (?,?,?)').run(a.id, fileId, JSON.stringify({ uploaderId: req.user.id, uploaderName: req.user.name, caption, createdAt: now() })).lastInsertRowid);
-        db.prepare("UPDATE files SET entityId=? WHERE id=?").run(id, fileId);
-        return id;
-      });
-      audit(req.user.id, 'documentation.add', 'activity', a.id, { count: created.length });
-      return created;
-    });
-    res.status(201).json({ added: result.length, documentation: documentationRows(a.id) });
+    const photos = req.files.map(f => validateFile(f, { allowVideo: true }));
+    const folderName = `${a.title} - ${wib(a.startsAt).slice(0, 11)}`;
+    const uploaded = [];
+    try {
+      for (const photo of photos) uploaded.push({ ...photo, ...(await drive.uploadFile({ activityId: a.id, folderName, name: photo.name, mime: photo.mime, buffer: photo.bytes })) });
+    } catch {
+      // Rollback Drive files yang sempat terupload sebelum request ini gagal di tengah jalan.
+      await Promise.all(uploaded.map(u => drive.deleteFile(u.fileId)));
+      fail(502, 'Gagal mengunggah ke Google Drive. Coba lagi sebentar.');
+    }
+    const created = atomic(() => uploaded.map(u => Number(db.prepare('INSERT INTO documentation(activityId,driveFileId,name,mime,size,data) VALUES (?,?,?,?,?,?)').run(a.id, u.fileId, u.name, u.mime, u.bytes.length, JSON.stringify({ uploaderId: req.user.id, uploaderName: req.user.name, caption, createdAt: now() })).lastInsertRowid)));
+    audit(req.user.id, 'documentation.add', 'activity', a.id, { count: created.length });
+    res.status(201).json({ added: created.length, documentation: documentationRows(a.id) });
   });
-  app.delete('/api/documentation/:id', auth, changedPassword, (req, res) => {
-    const row = db.prepare('SELECT id,data,fileId,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
+  // Stream langsung dari Google Drive ke browser tanpa pernah ditulis ke disk server.
+  app.get('/api/documentation/:id/file', auth, async (req, res) => {
+    const row = db.prepare('SELECT id,driveFileId,name,mime,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
+    activity(row.activityId); // 404 kalau kegiatan sudah tidak ada
+    if (!drive.enabled) fail(503, 'Penyimpanan dokumentasi (Google Drive) belum dikonfigurasi di server.');
+    res.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.set('Cache-Control', 'private, max-age=300');
+    res.type(row.mime);
+    try { await drive.streamFile(row.driveFileId, res); } catch { if (!res.headersSent) fail(502, 'Gagal mengambil berkas dari Google Drive.'); else res.end(); }
+  });
+  app.delete('/api/documentation/:id', auth, changedPassword, async (req, res) => {
+    const row = db.prepare('SELECT id,data,driveFileId,activityId FROM documentation WHERE id=?').get(integer(req.params.id)) || fail(404, 'Dokumentasi tidak ditemukan.');
     const data = JSON.parse(row.data);
     const a = activity(row.activityId);
     if (!(req.user.role === 'superadmin' || data.uploaderId === req.user.id || manageActivity(req.user, a))) fail(403, 'Tidak berhak menghapus dokumentasi ini.');
-    atomic(() => {
-      db.prepare('DELETE FROM documentation WHERE id=?').run(row.id);
-      db.prepare('DELETE FROM files WHERE id=?').run(row.fileId);
-      audit(req.user.id, 'documentation.delete', 'activity', Number(row.activityId), { documentationId: Number(row.id) });
-    });
+    db.prepare('DELETE FROM documentation WHERE id=?').run(row.id);
+    audit(req.user.id, 'documentation.delete', 'activity', Number(row.activityId), { documentationId: Number(row.id) });
+    if (drive.enabled) await drive.deleteFile(row.driveFileId);
     res.json({ ok: true });
   });
 
@@ -499,7 +513,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     if (!/^\d{4}-\d\d-\d\d$/.test(data.date) || !Number.isFinite(Date.parse(data.date)) || new Date(data.date).toISOString().slice(0, 10) !== data.date) fail(400, 'Tanggal transaksi tidak valid.');
     const total = activeTransactions().filter(t => t.id !== old?.id && t.type === data.type).reduce((sum, t) => sum + BigInt(t.amount), BigInt(data.amount));
     if (total > BigInt(Number.MAX_SAFE_INTEGER)) fail(400, 'Total transaksi melampaui batas nominal aman.');
-    const incoming = (req.files || []).map(f => validateFile(f, true));
+    const incoming = (req.files || []).map(f => validateFile(f, { allowPDF: true }));
     const removing = list(req.body.removeFileIds ?? [], 'Berkas dihapus').map(id => integer(id));
     const existing = old ? transactionView(old).files : [];
     if (removing.some(id => !existing.some(f => f.id === id))) fail(400, 'Berkas bukan milik transaksi ini.');
@@ -680,7 +694,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   });
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error instanceof multer.MulterError) return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Ukuran berkas maksimal 5 MiB.' : 'Jumlah berkas atau field unggahan tidak valid.' });
+    if (error instanceof multer.MulterError) return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Ukuran berkas melampaui batas maksimal yang diizinkan.' : 'Jumlah berkas atau field unggahan tidak valid.' });
     const status = error.status >= 400 && error.status < 600 ? error.status : 500;
     if (status === 500) console.error('Backend error:', error.code || error.name);
     res.status(status).json({ error: status === 500 ? 'Terjadi kesalahan internal.' : error.message });
