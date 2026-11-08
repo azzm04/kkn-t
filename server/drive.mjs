@@ -13,17 +13,22 @@ import { Readable } from 'node:stream';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function createDrive({
-  keyFilePath = process.env.GOOGLE_DRIVE_KEY_FILE || path.join(root, 'secrets/google-drive-service-account.json'),
+  clientFilePath = process.env.GOOGLE_OAUTH_CLIENT_FILE || path.join(root, 'secrets/google-oauth-client.json'),
+  tokenFilePath = process.env.GOOGLE_OAUTH_TOKEN_FILE || path.join(root, 'secrets/google-oauth-token.json'),
   rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID,
 } = {}) {
-  const enabled = Boolean(rootFolderId) && existsSync(keyFilePath);
+  const enabled = Boolean(rootFolderId) && existsSync(clientFilePath) && existsSync(tokenFilePath);
   if (!enabled) {
     // Integrasi tidak dikonfigurasi (mis. di lingkungan test/dev tanpa credential) —
     // panggilan apa pun langsung gagal rapi, pemanggil (app.mjs) harus mengecek `enabled` dulu.
     return { enabled: false };
   }
-  const credentials = JSON.parse(readFileSync(keyFilePath, 'utf8'));
-  const auth = new google.auth.GoogleAuth({ credentials, scopes: ['https://www.googleapis.com/auth/drive'] });
+  // OAuth2 atas nama akun Google pemilik folder (bukan service account — service
+  // account tidak punya kuota penyimpanan sendiri untuk membuat file baru).
+  const { client_id, client_secret } = JSON.parse(readFileSync(clientFilePath, 'utf8'));
+  const { refresh_token } = JSON.parse(readFileSync(tokenFilePath, 'utf8'));
+  const auth = new google.auth.OAuth2(client_id, client_secret);
+  auth.setCredentials({ refresh_token });
   const drive = google.drive({ version: 'v3', auth });
   // Nama folder per kegiatan disanitasi: Drive mengizinkan hampir semua karakter,
   // tapi kita hindari karakter kontrol/garis miring agar tetap rapi dan portabel.
@@ -72,10 +77,24 @@ export function createDrive({
   }
 
   async function deleteFile(fileId) {
-    // Hapus lewat trash, bukan permanent delete — service account tetap bisa
-    // di-restore manual lewat Drive kalau terjadi kesalahan penghapusan.
+    // Hapus lewat trash, bukan permanent delete — tetap bisa di-restore
+    // manual lewat Drive kalau terjadi kesalahan penghapusan.
     await drive.files.update({ fileId, requestBody: { trashed: true } }).catch(() => {});
   }
 
-  return { enabled: true, uploadFile, streamFile, deleteFile };
+  // Hapus file dokumentasi, lalu kalau itu file TERAKHIR di folder kegiatannya,
+  // folder yang jadi kosong itu ikut dihapus juga (bukan ditinggal nganggur).
+  async function deleteFileAndEmptyFolder(fileId, folderId, activityId) {
+    await deleteFile(fileId);
+    folderCache.delete(activityId); // cache folderId lama bisa jadi folder yang baru saja dihapus
+    try {
+      const remaining = await drive.files.list({ q: `'${folderId}' in parents and trashed=false`, fields: 'files(id)', pageSize: 1 });
+      if (!remaining.data.files?.length) await drive.files.update({ fileId: folderId, requestBody: { trashed: true } });
+    } catch {
+      // Gagal cek/hapus folder kosong bukan error fatal — foto sudah terhapus,
+      // folder nganggur paling buruk dibersihkan manual nanti.
+    }
+  }
+
+  return { enabled: true, uploadFile, streamFile, deleteFile, deleteFileAndEmptyFolder };
 }
