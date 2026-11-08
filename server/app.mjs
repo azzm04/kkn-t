@@ -35,7 +35,7 @@ const timestamp = (value, label) => {
   return new Date(value).toISOString();
 };
 const passwordValid = value => {
-  if (typeof value !== 'string' || value.length < 12 || value.length > 128) fail(400, 'Kata sandi harus 12–128 karakter.');
+  if (typeof value !== 'string' || value.length < 8 || value.length > 128) fail(400, 'Kata sandi harus 8–128 karakter.');
   return value;
 };
 const privileged = user => user && ['superadmin', 'bph'].includes(user.role);
