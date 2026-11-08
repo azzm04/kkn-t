@@ -215,18 +215,34 @@ function ActivityForm({ activity, programs, people, divisions, peopleError }) {
         <Field label="Jenis kegiatan">
           <select
             value={form.type}
-            onChange={(e) => set("type", e.target.value)}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              setForm((f) => ({
+                ...f,
+                type: nextType,
+                // Koordinator (role "member") selalu wajib pilih program, apa pun jenis
+                // kegiatannya — itu yang menentukan hak kelola di backend. Untuk BPH/superadmin,
+                // program cuma relevan saat jenisnya Program kerja, jadi field disembunyikan &
+                // dikosongkan lagi saat mereka balik ke Rapat.
+                programId:
+                  nextType === "proker" || user.role === "member"
+                    ? f.programId
+                    : "",
+              }));
+            }}
           >
             <option value="rapat">Rapat</option>
             <option value="proker">Program kerja</option>
           </select>
         </Field>
-        <ProgramSelect
-          programs={allowedPrograms}
-          value={form.programId}
-          required={form.type === "proker" || user.role === "member"}
-          onChange={(e) => set("programId", e.target.value)}
-        />
+        {(form.type === "proker" || user.role === "member") && (
+          <ProgramSelect
+            programs={allowedPrograms}
+            value={form.programId}
+            required
+            onChange={(e) => set("programId", e.target.value)}
+          />
+        )}
       </div>
       <Field
         label="Lokasi"

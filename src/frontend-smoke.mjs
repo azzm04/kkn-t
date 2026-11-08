@@ -153,6 +153,17 @@ try {
   check("sidebar collapse toggle persists across reload and restores labels");
   await goto("/app/kegiatan/baru");
   await expect(page.getByLabel("Deskripsi", { exact: true })).toHaveCount(0);
+  // BPH/superadmin: field "Program kerja" hanya relevan untuk jenis "Program kerja".
+  const programField = page.getByRole("combobox", {
+    name: "Program kerja",
+    exact: true,
+  });
+  await expect(programField).toHaveCount(0);
+  await page.getByLabel("Jenis kegiatan").selectOption("proker");
+  await expect(programField).toBeVisible();
+  await page.getByLabel("Jenis kegiatan").selectOption("rapat");
+  await expect(programField).toHaveCount(0);
+  check("program kerja field only shown when activity type is proker (BPH/admin)");
   await page
     .getByLabel("Nama kegiatan")
     .fill("Uji integrasi frontend — hanya database sementara");
@@ -586,6 +597,12 @@ try {
   await coordinatorPage.getByLabel("Kata sandi baru", { exact: false }).first().fill(coordinatorPassword);
   await coordinatorPage.getByLabel("Konfirmasi kata sandi baru").fill(coordinatorPassword);
   await coordinatorPage.getByRole("button", { name: "Perbarui kata sandi" }).click();
+  await coordinatorPage.goto(origin + "/app/kegiatan/baru");
+  // Koordinator wajib selalu pilih program (menentukan hak kelola di backend),
+  // bahkan untuk jenis "Rapat" — field tidak boleh hilang untuk mereka.
+  await expect(
+    coordinatorPage.getByRole("combobox", { name: "Program kerja", exact: true }),
+  ).toBeVisible();
   await coordinatorPage.goto(origin + "/app/rekap-kehadiran");
   await expect(coordinatorPage.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
   await expect(coordinatorPage.getByText("Cakupan anggota:", { exact: false })).toContainText("MD 2 (Kolam ikan)");
