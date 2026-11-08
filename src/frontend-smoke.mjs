@@ -229,6 +229,53 @@ try {
     page.getByText("Notulensi pengujian tersimpan.", { exact: true }),
   ).toBeVisible();
   check("activity edit / meeting notes");
+  // Buat satu kegiatan "Program kerja" tambahan untuk menguji filter program kerja di daftar.
+  await goto("/app/kegiatan/baru");
+  await page.getByLabel("Jenis kegiatan").selectOption("proker");
+  await page
+    .getByRole("combobox", { name: "Program kerja", exact: true })
+    .selectOption({ label: "MD 1 (Sumurboto)" });
+  await page
+    .getByLabel("Nama kegiatan")
+    .fill("Uji filter program kerja — hanya database sementara");
+  await page
+    .getByLabel("Lokasi", { exact: true })
+    .fill("Lingkungan pengujian lokal");
+  await page.getByLabel("Mulai (WIB)").fill(wib(starts));
+  await page.getByLabel("Selesai (WIB)").fill(wib(ends));
+  await page.getByRole("button", { name: "Terbitkan kegiatan" }).click();
+  await page.waitForURL(/\/app\/kegiatan\/\d+$/);
+  await goto("/app/kegiatan");
+  await page
+    .getByRole("combobox", { name: "Program kerja", exact: true })
+    .selectOption({ label: "MD 1 (Sumurboto)" });
+  await expect(
+    page.getByRole("heading", {
+      name: "Uji filter program kerja — hanya database sementara",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      name: "Uji integrasi frontend — hanya database sementara",
+    }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator(".activity-card .activity-program-tag", {
+      hasText: "MD 1 (Sumurboto)",
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Program kerja", exact: true })
+    .selectOption({ label: "Semua program kerja" });
+  await expect(
+    page.getByRole("heading", {
+      name: "Uji integrasi frontend — hanya database sementara",
+    }),
+  ).toBeVisible();
+  check("activity list has a program kerja filter that scopes results");
+  await goto("/app/kegiatan");
+  await page.screenshot({ path: "/tmp/kknt-activity-list-program-filter.png" });
+  await goto(activityPath);
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=",
     "base64",
@@ -330,9 +377,11 @@ try {
   await expect(attendanceMember.locator(".attendance-rate-block strong")).toHaveText("100%");
   await expect(attendanceMember.locator("[role=progressbar]")).toHaveAttribute("aria-valuenow", "100");
   await attendanceMember.locator("summary").click();
-  await expect(attendanceMember.locator(".attendance-history-row")).toContainText(
-    "Uji integrasi frontend",
-  );
+  await expect(
+    attendanceMember.locator(".attendance-history-row", {
+      hasText: "Uji integrasi frontend",
+    }),
+  ).toBeVisible();
   const attendanceDownload = page.waitForEvent("download");
   await page.getByRole("link", { name: "Export Excel" }).click();
   const attendanceFile = await attendanceDownload;
