@@ -524,7 +524,7 @@ function DocumentationSection({ activity: a, reload }) {
             label="Tambah foto/video dokumentasi"
             hint="Format JPG, PNG, MP4, atau WebM, maksimal 200 MB per berkas. Bisa pilih beberapa sekaligus, atau tambah lagi belakangan."
             name="photos"
-            accept="image/jpeg,image/png,video/mp4,video/webm"
+            accept="image/*,video/*"
             multiple
             maxSizeBytes={200 * 1024 * 1024}
             maxSizeLabel="200 MB"
@@ -836,7 +836,7 @@ function AttendanceForm({ activity: a, reload }) {
           <FilePicker
             ref={pickerRef}
             name="photo"
-            accept="image/jpeg,image/png"
+            accept="image/*"
             required={kind === "hadir"}
             label={`Foto bukti ${kind === "hadir" ? "(wajib)" : "(opsional)"}`}
             hint="Bukti bersifat privat. Jangan unggah informasi sensitif yang tidak diperlukan."

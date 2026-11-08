@@ -789,12 +789,12 @@ function FinanceForm({ transaction: t, programs }) {
       )}
       <FilePicker
         label="Tambahkan bukti (opsional)"
-        hint="Maksimal 3 bukti total. JPG, PNG, atau PDF, maksimal 5 MB per file. Bukti lama tetap tersimpan kecuali ditandai hapus."
+        hint="Maksimal 3 bukti total. JPG, PNG, atau PDF, maksimal 20 MB per file. Bukti lama tetap tersimpan kecuali ditandai hapus."
         name="receipts"
-        accept="image/jpeg,image/png,application/pdf"
+        accept="image/*,application/pdf"
         multiple
-        maxSizeBytes={5 * 1024 * 1024}
-        maxSizeLabel="5 MB"
+        maxSizeBytes={20 * 1024 * 1024}
+        maxSizeLabel="20 MB"
       />
       <div className="notice info">
         Perubahan nominal, keterangan, dan bukti akan masuk riwayat audit.
