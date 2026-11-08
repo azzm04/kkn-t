@@ -19,6 +19,7 @@ import {
   Trash2,
   LoaderCircle,
   ImagePlus,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -442,7 +443,21 @@ function DocumentationSection({ activity: a, reload }) {
   const s = useSubmit();
   const docs = a.documentation || [];
   const inputRef = React.useRef(null);
-  const [fileNames, setFileNames] = useState([]);
+  const [pendingFiles, setPendingFiles] = useState([]); // [{file, previewUrl, isVideo}]
+  function syncInputFiles(files) {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(f);
+    if (inputRef.current) inputRef.current.files = dt.files;
+  }
+  function removePending(index) {
+    setPendingFiles((prev) => {
+      const removed = prev[index];
+      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+      const next = prev.filter((_, i) => i !== index);
+      syncInputFiles(next.map((p) => p.file));
+      return next;
+    });
+  }
   async function submit(e) {
     e.preventDefault();
     const el = e.currentTarget;
@@ -458,7 +473,8 @@ function DocumentationSection({ activity: a, reload }) {
         body: data,
       });
       el.reset();
-      setFileNames([]);
+      for (const p of pendingFiles) if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+      setPendingFiles([]);
       reload();
     }, "Dokumentasi ditambahkan.");
     if (!ok) return;
@@ -521,27 +537,58 @@ function DocumentationSection({ activity: a, reload }) {
           <Success message={s.success} />
           <FileDropzone
             label="Tambah foto/video dokumentasi"
-            hint="Format JPG, PNG, MP4, atau WebM, maksimal 200 MB per berkas. Bisa pilih beberapa sekaligus."
-            buttonLabel={fileNames.length ? "Ganti file" : "Pilih file"}
+            hint="Format JPG, PNG, MP4, atau WebM, maksimal 200 MB per berkas. Bisa pilih beberapa sekaligus, atau tambah lagi belakangan."
+            buttonLabel={pendingFiles.length ? "Tambah file lagi" : "Pilih file"}
             inputRef={inputRef}
             name="photos"
             accept="image/jpeg,image/png,video/mp4,video/webm"
             multiple
             onChange={(e) => {
-              const files = Array.from(e.target.files);
-              const tooBig = files.find((f) => f.size > 200 * 1024 * 1024);
+              const newFiles = Array.from(e.target.files);
+              if (!newFiles.length) return;
+              const tooBig = newFiles.find((f) => f.size > 200 * 1024 * 1024);
               e.target.setCustomValidity(
                 tooBig ? "Setiap berkas maksimal 200 MB." : "",
               );
-              setFileNames(files.map((f) => f.name));
+              setPendingFiles((prev) => {
+                // Gabung dengan pilihan sebelumnya (bukan menggantinya) supaya
+                // "tambah file lagi" terasa alami, tidak menghapus pilihan lama.
+                const existingNames = new Set(prev.map((p) => p.file.name + p.file.size));
+                const additions = newFiles
+                  .filter((f) => !existingNames.has(f.name + f.size))
+                  .map((f) => ({
+                    file: f,
+                    previewUrl: URL.createObjectURL(f),
+                    isVideo: f.type.startsWith("video/"),
+                  }));
+                const next = [...prev, ...additions];
+                syncInputFiles(next.map((p) => p.file));
+                return next;
+              });
             }}
           />
-          {fileNames.length > 0 && (
-            <p className="file-dropzone-selected">
-              {fileNames.length === 1
-                ? fileNames[0]
-                : `${fileNames.length} berkas dipilih: ${fileNames.join(", ")}`}
-            </p>
+          {pendingFiles.length > 0 && (
+            <div className="doc-pending-grid">
+              {pendingFiles.map((p, i) => (
+                <div className="doc-pending-item" key={p.file.name + p.file.size + i}>
+                  {p.isVideo ? (
+                    <video src={p.previewUrl} muted preload="metadata" />
+                  ) : (
+                    <img src={p.previewUrl} alt={p.file.name} />
+                  )}
+                  <button
+                    type="button"
+                    className="doc-pending-remove"
+                    onClick={() => removePending(i)}
+                    aria-label={`Batalkan ${p.file.name}`}
+                    title={`Batalkan ${p.file.name}`}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                  <span className="doc-pending-name">{p.file.name}</span>
+                </div>
+              ))}
+            </div>
           )}
           <Field label="Keterangan (opsional)">
             <input
