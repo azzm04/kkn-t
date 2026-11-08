@@ -201,9 +201,9 @@ function UserForm({ user: u, programs, divisions }) {
             name="password"
             type="password"
             autoComplete="new-password"
-            minLength={12}
+            minLength={8}
             required
-            hint="Minimal 12 karakter. Sampaikan kepada anggota melalui saluran pribadi."
+            hint="Minimal 8 karakter. Sampaikan kepada anggota melalui saluran pribadi."
           />
         )}
         <div className="form-grid">
@@ -317,7 +317,7 @@ function PasswordReset({ user }) {
           label="Kata sandi sementara baru"
           name="newPassword"
           type="password"
-          minLength={12}
+          minLength={8}
           autoComplete="new-password"
           required
         />
@@ -390,16 +390,16 @@ export function Settings() {
             name="newPassword"
             type="password"
             autoComplete="new-password"
-            minLength={12}
+            minLength={8}
             required
-            hint="Minimal 12 karakter. Gunakan kata sandi unik yang tidak dipakai di layanan lain."
+            hint="Minimal 8 karakter. Gunakan kata sandi unik yang tidak dipakai di layanan lain."
           />
           <Field
             label="Konfirmasi kata sandi baru"
             name="confirmPassword"
             type="password"
             autoComplete="new-password"
-            minLength={12}
+            minLength={8}
             required
           />
           <Submit busy={s.busy}>Perbarui kata sandi</Submit>
