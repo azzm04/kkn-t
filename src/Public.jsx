@@ -170,7 +170,7 @@ export function ActivityCards({ activities, programsById = {} }) {
             <CalendarDays size={24} strokeWidth={1.4} />
             <small>{shortDate(a.startsAt)}</small>
           </span>
-          <div>
+          <div className="activity-card-body">
             <Status value={a.type} />
             {a.programId && programsById[a.programId] && (
               <span className="activity-program-tag">
