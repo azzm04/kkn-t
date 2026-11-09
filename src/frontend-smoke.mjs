@@ -346,6 +346,14 @@ try {
   ).toBeVisible();
   check("activity list has a program kerja filter that scopes results");
   await goto("/app/kegiatan");
+  const docLink = page.getByRole("link", { name: "Dokumentasi kegiatan" });
+  await expect(docLink).toBeVisible();
+  await expect(docLink).toHaveAttribute(
+    "href",
+    "https://drive.google.com/drive/folders/1NEYyvB8wphw16_5Y7GaQ56VncK6ywn_q",
+  );
+  await expect(docLink).toHaveAttribute("target", "_blank");
+  check("activity list has documentation drive link, opens in new tab");
   await page.screenshot({ path: "/tmp/kknt-activity-list-program-filter.png" });
   await goto(activityPath);
   const png = Buffer.from(
