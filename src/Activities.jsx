@@ -19,6 +19,7 @@ import {
   Trash2,
   LoaderCircle,
   ImagePlus,
+  ExternalLink,
   X,
 } from "lucide-react";
 import {
@@ -48,6 +49,11 @@ import {
 } from "./lib";
 import { ActivityCards } from "./Public";
 
+// Folder Google Drive berisi dokumentasi seluruh kegiatan (foto/video asli,
+// bukan arsip server). Tombol di daftar kegiatan membuka ini di tab baru.
+const DOCUMENTATION_DRIVE_URL =
+  "https://drive.google.com/drive/folders/1NEYyvB8wphw16_5Y7GaQ56VncK6ywn_q";
+
 export function Activities() {
   const { user } = useAuth(),
     r = useResource("/activities"),
@@ -76,6 +82,14 @@ export function Activities() {
             <Plus size={18} /> Buat kegiatan
           </ActionLink>
         )}
+        <a
+          className="button accent"
+          href={DOCUMENTATION_DRIVE_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={17} /> Dokumentasi kegiatan
+        </a>
       </PageHead>
       <div className="filter-row">
         <label className="search-field">

@@ -163,6 +163,14 @@ a svg {
 .button.light:hover {
   background: var(--sage);
 }
+.button.accent {
+  background: var(--gold);
+  color: var(--forest);
+  border-color: var(--gold);
+}
+.button.accent:hover {
+  background: #dcac4e;
+}
 .button.compact {
   min-height: 44px;
   padding: 9px 14px;
