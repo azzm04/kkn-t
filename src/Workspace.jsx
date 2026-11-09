@@ -181,7 +181,7 @@ export function MyAttendance() {
           <div className="attendance-list">
             {items.map((a) => (
               <article className="panel attendance-row" key={a.id}>
-                <div>
+                <div className="attendance-row-body">
                   <div className="status-pair">
                     <Status value={a.kind} />
                     <Status value={a.status} />
@@ -192,7 +192,7 @@ export function MyAttendance() {
                     </Link>
                   </h3>
                   <p className="muted">Dikirim {dateTime(a.submittedAt)}</p>
-                  {a.reason && <p>{a.reason}</p>}
+                  {a.reason && <p className="prose">{a.reason}</p>}
                   {a.rejectionReason && (
                     <p className="notice error">{a.rejectionReason}</p>
                   )}

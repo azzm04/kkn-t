@@ -265,6 +265,32 @@ try {
   await page.waitForURL(origin + activityPath);
   await page.setViewportSize({ width: 1440, height: 1000 });
   check("notification badge, popover and activity deep-link");
+  // Regresi: lokasi berupa URL panjang tanpa spasi (mis. link Teams) tidak
+  // boleh mendorong .activity-arrow keluar dari batas .activity-card.
+  await goto("/app/kegiatan/baru");
+  await page.getByLabel("Nama kegiatan").fill("Rapat uji URL lokasi panjang");
+  await page
+    .getByLabel("Lokasi", { exact: true })
+    .fill(
+      "https://teams.microsoft.com/meet/4821244625414409?p=HgpWJAqBAr4m2MIrgCpanjangsekaliuntukujicoba",
+    );
+  await page.getByLabel("Mulai (WIB)").fill(wib(starts));
+  await page.getByLabel("Selesai (WIB)").fill(wib(ends));
+  await page.getByLabel("Sasaran peserta").selectOption("members");
+  await page.getByRole("checkbox", { name: "Azzam Syaiful Islam" }).check();
+  await page.getByRole("button", { name: "Terbitkan kegiatan" }).click();
+  await page.waitForURL(/\/app\/kegiatan\/\d+$/);
+  await goto("/app/kegiatan");
+  const longLocationCard = page
+    .locator(".activity-card")
+    .filter({ hasText: "Rapat uji URL lokasi panjang" });
+  await expect(longLocationCard).toBeVisible();
+  const cardBox = await longLocationCard.boundingBox();
+  const arrowBox = await longLocationCard.locator(".activity-arrow").boundingBox();
+  expect(arrowBox.x + arrowBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+  await noOverflow();
+  check("long unbroken location URL stays inside the activity card, arrow not pushed out");
+  await goto(activityPath);
   await page.getByRole("link", { name: "Sunting", exact: true }).click();
   await page
     .getByLabel("Catatan / notulensi")
