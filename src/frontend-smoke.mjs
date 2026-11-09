@@ -95,6 +95,14 @@ try {
   await page.locator("summary").first().click();
   await expect(page.locator(".member-list").first()).toBeVisible();
   check("organization 30 members; 7 program cards and disclosure");
+  await goto("/halaman-tidak-ada-beneran");
+  await expect(page.locator(".not-found-number")).toHaveText("404");
+  await expect(
+    page.getByRole("heading", { name: "Sepertinya salah jalan." }),
+  ).toBeVisible();
+  await noOverflow();
+  await page.screenshot({ path: "/tmp/kknt-not-found.png", fullPage: true });
+  check("branded 404 page shows on unknown public route, no overflow");
   await page.setViewportSize({ width: 375, height: 812 });
   await goto("/");
   await noOverflow();

@@ -502,13 +502,18 @@ export default function App() {
               <Route
                 path="*"
                 element={
-                  <div className="wrap page-public">
-                    <Empty
-                      title="Sepertinya salah jalan."
-                      text="Halaman yang dicari tidak tersedia. Mari kembali ke ruang bersama."
-                    >
-                      <ActionLink to="/">Ke beranda</ActionLink>
-                    </Empty>
+                  <div className="wrap page-public not-found-page">
+                    <span className="eyebrow">Halaman tidak ditemukan</span>
+                    <p className="not-found-number" aria-hidden="true">
+                      404
+                    </p>
+                    <h1>Sepertinya salah jalan.</h1>
+                    <p className="not-found-text">
+                      Halaman yang dicari tidak tersedia, mungkin tautannya
+                      keliru atau sudah dipindahkan. Mari kembali ke ruang
+                      bersama.
+                    </p>
+                    <ActionLink to="/">Ke beranda</ActionLink>
                   </div>
                 }
               />
