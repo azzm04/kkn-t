@@ -197,6 +197,39 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   check("tablet sidebar header: collapse toggle doesn't crowd the logo");
   check("sidebar collapse toggle persists across reload and restores labels");
+
+  // Bottom tab bar: 375px mobile viewport, sidebar hidden, 4 tabs + "Lainnya" drawer trigger.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await goto("/app");
+  await expect(page.locator(".app-sidebar")).not.toBeVisible();
+  const bottomBar = page.locator(".bottom-tab-bar");
+  await expect(bottomBar).toBeVisible();
+  const tabItems = bottomBar.locator(".bottom-tab-item");
+  await expect(tabItems).toHaveCount(5);
+  await expect(
+    bottomBar.getByRole("link", { name: /^Ringkasan$/ }),
+  ).toHaveClass(/active/);
+  await noOverflow();
+  await page.screenshot({ path: "/tmp/kknt-bottom-tab-bar.png" });
+  // "Lainnya" opens the same drawer/SidebarContent used elsewhere, with items
+  // not present as a main tab (e.g. Program kerja, Pengaturan).
+  await page.getByRole("button", { name: "Lainnya" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Navigasi" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".mobile-drawer").getByRole("link", { name: /^Program kerja$/ }),
+  ).toBeVisible();
+  await page.screenshot({ path: "/tmp/kknt-bottom-tab-more-drawer.png" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Navigasi" })).not.toBeVisible();
+  // Tapping a main tab navigates and doesn't leave the drawer open.
+  await bottomBar.getByRole("link", { name: /^Kegiatan$/ }).click();
+  await expect(page).toHaveURL(/\/app\/kegiatan$/);
+  await noOverflow();
+  check("mobile bottom tab bar: 4 tabs + Lainnya drawer, no overflow, navigates");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   await goto("/app/kegiatan/baru");
   await expect(page.getByLabel("Deskripsi", { exact: true })).toHaveCount(0);
   // BPH/superadmin: field "Program kerja" hanya relevan untuk jenis "Program kerja".
@@ -757,7 +790,7 @@ try {
       await page.screenshot({ path: "/tmp/kknt-attendance-report-mobile.png", fullPage: false });
   }
   await goto("/app");
-  await page.getByRole("button", { name: "Buka navigasi" }).click();
+  await page.getByRole("button", { name: "Lainnya" }).click();
   await expect(page.locator("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).not.toBeVisible();

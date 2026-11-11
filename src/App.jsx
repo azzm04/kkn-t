@@ -33,6 +33,7 @@ import {
   Leaf,
   PanelLeftClose,
   PanelLeftOpen,
+  MoreHorizontal,
 } from "lucide-react";
 import {
   Auth,
@@ -81,13 +82,13 @@ function RouteFocus() {
   }, [pathname]);
   return null;
 }
-function Drawer({ children, buttonLabel = "Buka navigasi" }) {
+function useDrawerState() {
   const ref = useRef(),
     timerRef = useRef(),
     [isOpen, setIsOpen] = useState(false),
     location = useLocation();
 
-  const closeDrawer = useCallback(() => {
+  const close = useCallback(() => {
     const dialog = ref.current;
     if (!dialog?.open || dialog.classList.contains("is-closing")) return;
     window.clearTimeout(timerRef.current);
@@ -106,7 +107,7 @@ function Drawer({ children, buttonLabel = "Buka navigasi" }) {
     );
   }, []);
 
-  const openDrawer = () => {
+  const open = () => {
     const dialog = ref.current;
     if (!dialog || dialog.open) return;
     window.clearTimeout(timerRef.current);
@@ -119,54 +120,63 @@ function Drawer({ children, buttonLabel = "Buka navigasi" }) {
   };
 
   useEffect(() => {
-    closeDrawer();
-  }, [location.pathname, closeDrawer]);
+    close();
+  }, [location.pathname, close]);
 
-  useEffect(
-    () => () => window.clearTimeout(timerRef.current),
-    [],
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  return { ref, isOpen, open, close };
+}
+function DrawerDialog({ state, children }) {
+  return (
+    <dialog
+      ref={state.ref}
+      aria-label="Navigasi"
+      className="mobile-drawer"
+      onCancel={(e) => {
+        e.preventDefault();
+        state.close();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) state.close();
+      }}
+      onClose={() => {
+        state.ref.current?.classList.remove("is-open", "is-closing");
+      }}
+    >
+      <div className="drawer-inner">
+        <div className="drawer-heading">
+          <Logo />
+          <button
+            className="icon-button"
+            aria-label="Tutup navigasi"
+            onClick={state.close}
+          >
+            <X size={23} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
   );
-
+}
+function Drawer({ children, buttonLabel = "Buka navigasi", trigger }) {
+  const state = useDrawerState();
   return (
     <>
-      <button
-        className="icon-button mobile-menu-button"
-        aria-label={buttonLabel}
-        aria-expanded={isOpen}
-        onClick={openDrawer}
-      >
-        <Menu size={22} />
-      </button>
-      <dialog
-        ref={ref}
-        aria-label="Navigasi"
-        className="mobile-drawer"
-        onCancel={(e) => {
-          e.preventDefault();
-          closeDrawer();
-        }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) closeDrawer();
-        }}
-        onClose={() => {
-          ref.current?.classList.remove("is-open", "is-closing");
-          setIsOpen(false);
-        }}
-      >
-        <div className="drawer-inner">
-          <div className="drawer-heading">
-            <Logo />
-            <button
-              className="icon-button"
-              aria-label="Tutup navigasi"
-              onClick={closeDrawer}
-            >
-              <X size={23} />
-            </button>
-          </div>
-          {children}
-        </div>
-      </dialog>
+      {trigger ? (
+        trigger({ open: state.open, isOpen: state.isOpen })
+      ) : (
+        <button
+          className="icon-button mobile-menu-button"
+          aria-label={buttonLabel}
+          aria-expanded={state.isOpen}
+          onClick={state.open}
+        >
+          <Menu size={22} />
+        </button>
+      )}
+      <DrawerDialog state={state}>{children}</DrawerDialog>
     </>
   );
 }
@@ -389,6 +399,40 @@ function SidebarContent({ collapsed = false }) {
     </>
   );
 }
+function BottomTabBar({ onMoreClick, moreOpen }) {
+  const tabs = [
+    [LayoutDashboard, "Ringkasan", "/app", true],
+    [CalendarDays, "Kegiatan", "/app/kegiatan"],
+    [ClipboardCheck, "Kehadiran", "/app/absensi"],
+    [Wallet, "Keuangan", "/app/anggaran"],
+  ];
+  return (
+    <nav className="bottom-tab-bar" aria-label="Navigasi utama seluler">
+      {tabs.map(([Icon, label, path, end]) => (
+        <NavLink
+          end={end}
+          to={path}
+          key={path}
+          className={({ isActive }) =>
+            `bottom-tab-item${isActive ? " active" : ""}`
+          }
+        >
+          <Icon size={21} />
+          <span>{label}</span>
+        </NavLink>
+      ))}
+      <button
+        type="button"
+        className="bottom-tab-item bottom-tab-more"
+        aria-expanded={moreOpen}
+        onClick={onMoreClick}
+      >
+        <MoreHorizontal size={21} />
+        <span>Lainnya</span>
+      </button>
+    </nav>
+  );
+}
 function AppLayout() {
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("kknt-sidebar-collapsed") === "1",
@@ -396,6 +440,7 @@ function AppLayout() {
   useEffect(() => {
     localStorage.setItem("kknt-sidebar-collapsed", collapsed ? "1" : "0");
   }, [collapsed]);
+  const drawer = useDrawerState();
   return (
     <div className={`app-shell ${collapsed ? "sidebar-is-collapsed" : ""}`}>
       <a className="skip-link" href="#workspace-main">
@@ -423,9 +468,14 @@ function AppLayout() {
       <div className="app-main">
         <header className="app-topbar">
           <div className="app-topbar-start">
-            <Drawer>
-              <SidebarContent />
-            </Drawer>
+            <button
+              className="icon-button mobile-menu-button"
+              aria-label="Buka navigasi"
+              aria-expanded={drawer.isOpen}
+              onClick={drawer.open}
+            >
+              <Menu size={22} />
+            </button>
             <span className="topbar-breadcrumb">
               Ruang anggota <span>/</span> Suling Karya
             </span>
@@ -440,6 +490,10 @@ function AppLayout() {
           <span>Kolaborasi yang tertata. Pengabdian yang bermakna.</span>
         </footer>
       </div>
+      <BottomTabBar onMoreClick={drawer.open} moreOpen={drawer.isOpen} />
+      <DrawerDialog state={drawer}>
+        <SidebarContent />
+      </DrawerDialog>
     </div>
   );
 }

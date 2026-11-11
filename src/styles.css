@@ -2299,6 +2299,9 @@ a svg {
   margin-left: auto;
   font-size: 8px;
 }
+.bottom-tab-bar {
+  display: none;
+}
 .dashboard-banner {
   display: flex;
   align-items: center;
@@ -3825,6 +3828,43 @@ a svg {
   .app-main {
     margin-left: 0;
     width: 100%;
+  }
+  .app-topbar-start .mobile-menu-button {
+    display: none;
+  }
+  .workspace-content {
+    padding-bottom: 90px;
+  }
+  .bottom-tab-bar {
+    display: flex;
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    background: var(--cream);
+    border-top: 1px solid var(--line);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  .bottom-tab-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 2px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 9px;
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: 8px;
+  }
+  .bottom-tab-item.active {
+    color: var(--forest);
+  }
+  .bottom-tab-item:hover,
+  .bottom-tab-item:focus-visible {
+    background: var(--sage);
   }
   .app-topbar {
     height: 70px;
