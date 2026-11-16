@@ -1365,6 +1365,41 @@ a svg {
   font-size: 11px;
   white-space: nowrap;
 }
+.mark-attendance-item {
+  flex-wrap: wrap;
+}
+.mark-attendance-person {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mark-attendance-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.mark-attendance-controls select {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid #e3d6ae;
+  background: var(--white);
+  font-size: 13px;
+  color: var(--forest);
+}
+@media (max-width: 560px) {
+  .mark-attendance-item {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .mark-attendance-controls {
+    justify-content: space-between;
+  }
+  .mark-attendance-controls select {
+    flex: 1;
+  }
+}
 .review-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

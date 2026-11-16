@@ -743,7 +743,10 @@ try {
   await page
     .getByLabel("Alasan override", { exact: false })
     .fill("Koreksi terlambat untuk uji integrasi.");
-  await page.getByLabel("Keterangan kehadiran").selectOption("izin");
+  await page
+    .locator("form.attendance-form")
+    .getByLabel("Keterangan kehadiran", { exact: false })
+    .selectOption("izin");
   await page.getByLabel("Alasan ketidakhadiran").fill("Izin untuk pengujian.");
   await page.getByRole("button", { name: "Kirim kehadiran" }).click();
   await expect(page.locator(".review-card .badge.izin")).toHaveText("Izin");
@@ -885,6 +888,39 @@ try {
   check(
     "coordinator auto-approved on own attendance; sees not-submitted participant list",
   );
+  // Koordinator menandai satu peserta langsung (dropdown + tombol "Tandai", tanpa foto).
+  const firstNotSubmitted = notSubmittedItems.first();
+  const firstName = (
+    await firstNotSubmitted.locator(".mark-attendance-person span").textContent()
+  ).trim();
+  await firstNotSubmitted.locator("select").selectOption("izin");
+  await firstNotSubmitted.getByRole("button", { name: "Tandai" }).click();
+  await expect(coordinatorPage.getByText(`${firstName} ditandai Izin.`)).toBeVisible();
+  await expect(
+    coordinatorPage.locator(".not-submitted-item").filter({ hasText: firstName }),
+  ).toHaveCount(0);
+  await expect(coordinatorPage.locator(".not-submitted-item")).toHaveCount(
+    notSubmittedCount - 1,
+  );
+  check("coordinator marks one participant's attendance directly without a photo");
+  // Tombol "Tandai semua Hadir" menandai seluruh sisa peserta sekaligus.
+  await coordinatorPage
+    .getByRole("button", { name: "Tandai semua Hadir" })
+    .click();
+  await expect(
+    coordinatorPage.getByText(
+      "Semua peserta yang belum mengisi ditandai Hadir.",
+    ),
+  ).toBeVisible();
+  await expect(
+    coordinatorPage.getByText("Semua peserta sudah mengisi."),
+  ).toBeVisible();
+  await expect(coordinatorPage.locator(".not-submitted-item")).toHaveCount(0);
+  await coordinatorPage.screenshot({
+    path: "/tmp/kknt-mark-attendance-all-done.png",
+    fullPage: true,
+  });
+  check("coordinator marks all remaining participants attended with one click");
   await coordinatorPage.goto(origin + "/app/rekap-kehadiran");
   await expect(coordinatorPage.getByRole("heading", { name: "Rekap kehadiran." })).toBeVisible();
   await expect(coordinatorPage.getByText("Cakupan anggota:", { exact: false })).toContainText("MD 2 (Kolam ikan)");

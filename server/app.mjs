@@ -49,6 +49,11 @@ const matchesDivisionTarget = (user, target) => target === user.division || (tar
 const canDocument = (user, activity) => Boolean(user?.active && (user.division === 'Divisi PDD' || privileged(user) || (activity.programId && (user.programIds.includes(activity.programId) || user.coordinatorProgramIds.includes(activity.programId)))));
 const approveActivity = (user, activity) => user && (user.role === 'superadmin' || user.id === activity.creatorId);
 const inspectActivity = (user, activity) => privileged(user) || user?.id === activity.creatorId;
+// Pengelola kegiatan (superadmin, BPH, pembuat, ATAU koordinator program terkait) boleh
+// menandai kehadiran peserta secara langsung tanpa foto/review — berbeda dari inspectActivity
+// (yang tidak mencakup koordinator non-pembuat) karena koordinator MD perlu menandai anggota
+// program mereka sendiri meski bukan yang membuat kegiatannya.
+const canMarkAttendance = (user, activity) => Boolean(inspectActivity(user, activity) || manageActivity(user, activity));
 const eligible = (user, activity) => Boolean(user?.active && (activity.targetType === 'all' || (activity.targetType === 'division' && activity.targetIds.some(target => matchesDivisionTarget(user, target))) || (activity.targetType === 'program' && activity.targetIds.some(id => user.programIds.includes(id))) || (activity.targetType === 'members' && activity.targetIds.includes(user.id))));
 
 export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'data/runtime'), rosterPath = path.join(root, 'data/roster.json'), allowedOrigins, drive: driveOverride } = {}) {
@@ -98,6 +103,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       result.canManage = Boolean(manageActivity(current, a));
       result.canApprove = Boolean(approveActivity(current, a));
       result.canDocument = Boolean(canDocument(current, a));
+      result.canMark = canMarkAttendance(current, a);
       result.eligible = eligible(current, a);
       const own = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, current.id));
       result.myAttendance = own ? attendanceView(own) : null;
@@ -105,8 +111,10 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
         result.documentation = documentationRows(a.id).map(doc => ({ ...doc, canRemove: current.role === 'superadmin' || doc.uploaderId === current.id || Boolean(manageActivity(current, a)) }));
         // Pengelola kegiatan perlu tahu siapa yang belum mengirim absensi sama sekali,
         // tidak hanya yang sudah mengirim (ditampilkan via /attendance). Pakai aturan akses
-        // yang sama dengan daftar kehadiran (inspectActivity: superadmin, BPH, atau pembuat).
-        if (inspectActivity(current, a)) {
+        // yang sama dengan penandaan kehadiran langsung (canMarkAttendance: superadmin, BPH,
+        // pembuat, atau koordinator program terkait) agar daftar ini konsisten dengan siapa
+        // yang benar-benar bisa menandai dari daftar tersebut.
+        if (canMarkAttendance(current, a)) {
           const submittedIds = new Set(db.prepare('SELECT userId FROM attendance WHERE activityId=?').all(a.id).map(row => Number(row.userId)));
           result.notSubmitted = users()
             .filter(candidate => candidate.active && eligible(candidate, a) && !submittedIds.has(candidate.id))
@@ -447,6 +455,44 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       audit(req.user.id, self ? 'attendance.review.override' : 'attendance.review', 'attendance', old.id, { before: old.status, status, reason }); return saved;
     });
     res.json(attendanceView(result));
+  });
+  // Penandaan kehadiran langsung oleh pengelola kegiatan (superadmin, BPH, pembuat,
+  // atau koordinator program terkait) — tanpa foto, tanpa review manual terpisah,
+  // status langsung approved. Hanya untuk peserta yang BELUM mengirim kehadiran sama
+  // sekali (termasuk belum pernah ditolak); kalau sudah ada record, gunakan endpoint
+  // /attendance (submit) atau /review biasa, bukan endpoint ini.
+  const markOne = (req, a, targetId, kind) => {
+    const target = user(integer(targetId, 'Peserta')) || fail(404, 'Anggota tidak ditemukan.');
+    if (!eligible(target, a)) fail(403, `${target.name} bukan peserta kegiatan ini.`);
+    const existing = unpack(db.prepare('SELECT id,data FROM attendance WHERE activityId=? AND userId=?').get(a.id, target.id));
+    if (existing) fail(409, `${target.name} sudah memiliki catatan kehadiran.`);
+    const data = {
+      activityId: a.id, userId: target.id, userName: target.name, kind, reason: '',
+      status: 'approved', photoId: null, submittedAt: now(),
+      reviewedAt: now(), reviewerId: req.user.id, reviewerName: req.user.name,
+      rejectionReason: null,
+    };
+    const id = Number(db.prepare('INSERT INTO attendance(activityId,userId,data) VALUES (?,?,?)').run(a.id, target.id, JSON.stringify(data)).lastInsertRowid);
+    const saved = update('attendance', id, data);
+    audit(req.user.id, 'attendance.mark', 'attendance', id, { userId: target.id, kind });
+    return saved;
+  };
+  app.post('/api/activities/:id/attendance/mark', auth, changedPassword, (req, res) => {
+    const a = activity(req.params.id);
+    if (!canMarkAttendance(req.user, a)) fail(403, 'Hanya pengelola kegiatan yang dapat menandai kehadiran.');
+    const kind = choice(req.body.kind, ['hadir', 'izin', 'sakit'], 'Keterangan kehadiran');
+    const result = atomic(() => markOne(req, a, req.body.userId, kind));
+    res.status(201).json(attendanceView(result));
+  });
+  app.post('/api/activities/:id/attendance/mark-all', auth, changedPassword, (req, res) => {
+    const a = activity(req.params.id);
+    if (!canMarkAttendance(req.user, a)) fail(403, 'Hanya pengelola kegiatan yang dapat menandai kehadiran.');
+    const kind = choice(req.body.kind || 'hadir', ['hadir', 'izin', 'sakit'], 'Keterangan kehadiran');
+    const submittedIds = new Set(db.prepare('SELECT userId FROM attendance WHERE activityId=?').all(a.id).map(row => Number(row.userId)));
+    const targets = users().filter(candidate => candidate.active && eligible(candidate, a) && !submittedIds.has(candidate.id));
+    if (!targets.length) fail(409, 'Tidak ada peserta yang belum mengisi kehadiran.');
+    const results = atomic(() => targets.map(target => markOne(req, a, target.id, kind)));
+    res.status(201).json({ marked: results.length, results: results.map(attendanceView) });
   });
   app.get('/api/files/:id', auth, (req, res) => {
     const file = db.prepare('SELECT * FROM files WHERE id=?').get(integer(req.params.id)) || fail(404, 'Berkas tidak ditemukan.');

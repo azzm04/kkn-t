@@ -658,32 +658,15 @@ function ActivityContent({ activity: a, reload, user }) {
           <DocumentationSection activity={a} reload={reload} />
         </div>
       )}
-      {user && inspect && a.notSubmitted && (
-        <section className="section compact-section">
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">PENGELOLAAN KEHADIRAN</span>
-              <h2>Belum mengisi kehadiran.</h2>
-            </div>
-          </div>
-          {a.notSubmitted.length ? (
-            <ul className="not-submitted-list">
-              {a.notSubmitted.map((person) => (
-                <li key={person.id} className="not-submitted-item">
-                  <span>{person.name}</span>
-                  {person.division && (
-                    <small className="muted">{person.division}</small>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty
-              title="Semua peserta sudah mengisi."
-              text="Tidak ada peserta sasaran yang belum mengirim kehadiran untuk kegiatan ini."
-            />
-          )}
-        </section>
+      {user && a.canMark && a.notSubmitted && (
+        <MarkAttendanceSection
+          activity={a}
+          notSubmitted={a.notSubmitted}
+          reload={() => {
+            reload();
+            attendance.reload();
+          }}
+        />
       )}
       {user && (
         <section className="section compact-section">
@@ -722,6 +705,102 @@ function ActivityContent({ activity: a, reload, user }) {
         </section>
       )}
     </>
+  );
+}
+const MARK_KIND_LABELS = { hadir: "Hadir", izin: "Izin", sakit: "Sakit" };
+function MarkAttendanceSection({ activity: a, notSubmitted, reload }) {
+  const s = useSubmit();
+  const [kinds, setKinds] = useState({});
+  const [markingAll, setMarkingAll] = useState(false);
+  const kindFor = (id) => kinds[id] || "hadir";
+  async function markOne(person) {
+    await s.run(async () => {
+      await api(`/activities/${a.id}/attendance/mark`, {
+        method: "POST",
+        body: { userId: person.id, kind: kindFor(person.id) },
+      });
+      reload();
+    }, `${person.name} ditandai ${MARK_KIND_LABELS[kindFor(person.id)]}.`);
+  }
+  async function markAll() {
+    setMarkingAll(true);
+    await s.run(async () => {
+      await api(`/activities/${a.id}/attendance/mark-all`, {
+        method: "POST",
+        body: { kind: "hadir" },
+      });
+      reload();
+    }, "Semua peserta yang belum mengisi ditandai Hadir.");
+    setMarkingAll(false);
+  }
+  return (
+    <section className="section compact-section">
+      <div className="section-heading">
+        <div>
+          <span className="eyebrow">PENGELOLAAN KEHADIRAN</span>
+          <h2>Belum mengisi kehadiran.</h2>
+        </div>
+        {notSubmitted.length > 0 && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={markAll}
+            disabled={s.busy || markingAll}
+          >
+            {markingAll ? (
+              <>
+                <LoaderCircle size={16} className="spin" /> Menandai…
+              </>
+            ) : (
+              "Tandai semua Hadir"
+            )}
+          </Button>
+        )}
+      </div>
+      <Success message={s.success} />
+      <ErrorNotice message={s.error} />
+      {notSubmitted.length ? (
+        <ul className="not-submitted-list">
+          {notSubmitted.map((person) => (
+            <li key={person.id} className="not-submitted-item mark-attendance-item">
+              <div className="mark-attendance-person">
+                <span>{person.name}</span>
+                {person.division && (
+                  <small className="muted">{person.division}</small>
+                )}
+              </div>
+              <div className="mark-attendance-controls">
+                <select
+                  value={kindFor(person.id)}
+                  onChange={(e) =>
+                    setKinds((prev) => ({ ...prev, [person.id]: e.target.value }))
+                  }
+                  disabled={s.busy}
+                  aria-label={`Keterangan kehadiran ${person.name}`}
+                >
+                  <option value="hadir">Hadir</option>
+                  <option value="izin">Izin</option>
+                  <option value="sakit">Sakit</option>
+                </select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => markOne(person)}
+                  disabled={s.busy}
+                >
+                  Tandai
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty
+          title="Semua peserta sudah mengisi."
+          text="Tidak ada peserta sasaran yang belum mengirim kehadiran untuk kegiatan ini."
+        />
+      )}
+    </section>
   );
 }
 function AttendanceForm({ activity: a, reload }) {
@@ -795,7 +874,7 @@ function AttendanceForm({ activity: a, reload }) {
           </p>
         </div>
       ) : (
-        <form className="form-stack" onSubmit={submit}>
+        <form className="form-stack attendance-form" onSubmit={submit}>
           <ErrorNotice message={s.error} />
           {own?.status === "rejected" && !override && (
             <div className="notice error">

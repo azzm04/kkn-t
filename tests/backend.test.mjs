@@ -464,6 +464,36 @@ test('isolated real SQLite backend integration', async t => {
       const content = Buffer.from(await pdfResponse.arrayBuffer()); assert.equal(content.subarray(0, 5).toString(), '%PDF-'); assert.ok(content.length > 1000);
     }
   });
+  await t.test('coordinator/BPH/creator can mark attendance directly without photo or separate review', async () => {
+    const prokerEvent = await postEvent(chair, { type: 'proker', programId: 2, targetType: 'program', targetIds: [2] });
+    // Member (bukan koordinator/BPH/creator) tidak boleh menandai.
+    await request(`/api/activities/${prokerEvent.id}/attendance/mark`, { cookie: member.cookie, method: 'POST', body: { userId: member.user.id, kind: 'hadir' }, status: 403 });
+    // Koordinator program 2 (chiko.oriza, bukan BPH/creator) boleh menandai anggota program 2.
+    const marked = (await request(`/api/activities/${prokerEvent.id}/attendance/mark`, { cookie: coordinator.cookie, method: 'POST', body: { userId: member.user.id, kind: 'hadir' }, status: 201 })).body;
+    assert.equal(marked.status, 'approved'); assert.equal(marked.kind, 'hadir'); assert.equal(marked.photoId, null);
+    assert.equal(marked.reviewerId, coordinator.user.id); assert.equal(marked.reviewedAt !== null, true);
+    // Sudah ada catatan: menandai ulang ditolak (409), termasuk oleh koordinator sendiri.
+    await request(`/api/activities/${prokerEvent.id}/attendance/mark`, { cookie: coordinator.cookie, method: 'POST', body: { userId: member.user.id, kind: 'izin' }, status: 409 });
+    // Peserta di luar target program tidak eligible: ditolak 403.
+    await request(`/api/activities/${prokerEvent.id}/attendance/mark`, { cookie: coordinator.cookie, method: 'POST', body: { userId: other.user.id, kind: 'hadir' }, status: 403 });
+    // BPH (bukan koordinator program 2, bukan creator) tetap boleh menandai — gating BPH/superadmin berlaku di semua kegiatan.
+    const markedByBph = (await request(`/api/activities/${prokerEvent.id}/attendance/mark`, { cookie: treasurer.cookie, method: 'POST', body: { userId: coordinator.user.id, kind: 'sakit' }, status: 201 })).body;
+    assert.equal(markedByBph.status, 'approved'); assert.equal(markedByBph.kind, 'sakit');
+    // notSubmitted dan canMark terlihat konsisten bagi koordinator yang mengelola.
+    const detail = (await request(`/api/activities/${prokerEvent.id}`, { cookie: coordinator.cookie })).body;
+    assert.equal(detail.canMark, true);
+    assert.ok(!detail.notSubmitted.some(p => p.id === member.user.id || p.id === coordinator.user.id));
+    // Tandai semua Hadir untuk sisa peserta yang belum mengisi.
+    const remainingBefore = detail.notSubmitted.length;
+    assert.ok(remainingBefore > 0);
+    const markAllResult = (await request(`/api/activities/${prokerEvent.id}/attendance/mark-all`, { cookie: coordinator.cookie, method: 'POST', body: { kind: 'hadir' }, status: 201 })).body;
+    assert.equal(markAllResult.marked, remainingBefore);
+    assert.ok(markAllResult.results.every(r => r.status === 'approved' && r.kind === 'hadir'));
+    const afterAll = (await request(`/api/activities/${prokerEvent.id}`, { cookie: coordinator.cookie })).body;
+    assert.deepEqual(afterAll.notSubmitted, []);
+    // Mark-all tanpa sisa peserta ditolak 409 (tidak ada yang bisa ditandai).
+    await request(`/api/activities/${prokerEvent.id}/attendance/mark-all`, { cookie: coordinator.cookie, method: 'POST', body: { kind: 'hadir' }, status: 409 });
+  });
   await t.test('user creation, membership persistence, last-superadmin guard and password reset revocation', async () => {
     await request(`/api/users/${admin.user.id}`, { cookie: admin.cookie, method: 'PATCH', body: { active: false }, status: 400 });
     await request(`/api/users/${admin.user.id}`, { cookie: admin.cookie, method: 'PATCH', body: { role: 'member' }, status: 400 });
