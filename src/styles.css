@@ -165,12 +165,12 @@ a svg {
   background: var(--sage);
 }
 .button.accent {
-  background: var(--gold);
+  background: #e7bc67;
   color: var(--forest);
-  border-color: var(--gold);
+  border-color: #e7bc67;
 }
 .button.accent:hover {
-  background: #185a92;
+  background: #dcac4e;
 }
 .button.compact {
   min-height: 44px;
@@ -1626,7 +1626,7 @@ a svg {
   background: var(--sage);
 }
 .file-dropzone svg {
-  color: var(--gold);
+  color: #e7bc67;
 }
 .file-dropzone-action {
   font-weight: 700;
