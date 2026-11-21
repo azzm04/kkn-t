@@ -19,14 +19,15 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --forest: #173f35;
+  --forest: #1b5e35;
   --cream: #f7f5eb;
   --sage: #dce6d7;
   --ink: #233d32;
   --muted: #607064;
   --line: #d8ddd1;
   --white: #fffef9;
-  --gold: #e7bc67;
+  --gold: #1f6fb2;
+  --brown: #6b4226;
   --serif: Calistoga, Georgia, serif;
 }
 * {
@@ -169,7 +170,7 @@ a svg {
   border-color: var(--gold);
 }
 .button.accent:hover {
-  background: #dcac4e;
+  background: #185a92;
 }
 .button.compact {
   min-height: 44px;
@@ -914,7 +915,7 @@ a svg {
   font-weight: 400;
   line-height: 1;
   letter-spacing: -2px;
-  background: linear-gradient(135deg, var(--forest) 0%, #3f6b53 45%, var(--gold) 100%);
+  background: linear-gradient(135deg, var(--forest) 0%, #3f6b53 35%, var(--gold) 70%, var(--brown) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1992,6 +1993,7 @@ a svg {
 .sidebar-nav > a.active {
   background: var(--forest);
   color: var(--cream);
+  border-left: 3px solid var(--brown);
 }
 .sidebar-nav .sidebar-label {
   margin-top: 26px;
