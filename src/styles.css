@@ -844,7 +844,7 @@ a svg {
   height: 100%;
 }
 .about-band {
-  background: var(--forest);
+  background: linear-gradient(120deg, var(--forest) 0%, #1e6b52 50%, var(--gold) 100%);
   color: var(--cream);
   position: relative;
 }
@@ -921,7 +921,7 @@ a svg {
   font-weight: 400;
   line-height: 1;
   letter-spacing: -2px;
-  background: linear-gradient(135deg, var(--forest) 0%, #3f6b53 35%, var(--gold) 70%, var(--brown) 100%);
+  background: linear-gradient(135deg, var(--forest) 0%, #3f6b53 45%, var(--gold) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
