@@ -444,6 +444,12 @@ a svg {
   border-radius: 20px 20px 6px 6px;
   border: 1.5px solid var(--forest);
   background: var(--sage);
+  overflow: hidden;
+}
+.brand-mark img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
 }
 .public-header {
   border-bottom: 1px solid #d8ddd18c;

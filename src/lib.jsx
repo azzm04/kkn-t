@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
   LoaderCircle,
-  Leaf,
   AlertCircle,
   Inbox,
   Download,
@@ -13,6 +12,7 @@ import {
   UploadCloud,
   FileText,
 } from "lucide-react";
+import logoMark from "./assets/logo-mark.png";
 
 export async function api(path, options = {}) {
   const isForm = options.body instanceof FormData;
@@ -116,7 +116,7 @@ export function Logo({ light = false, compact = false }) {
       aria-label="Suling Karya — beranda"
     >
       <span className="brand-mark">
-        <Leaf size={23} strokeWidth={1.6} />
+        <img src={logoMark} alt="" />
       </span>
       <span className="brand-label">
         Suling <b>Karya</b>
