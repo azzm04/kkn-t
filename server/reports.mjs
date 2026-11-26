@@ -23,7 +23,7 @@ export async function sendReport(res, format, name, title, columns, rows) {
   const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true });
   doc.on('error', error => res.destroy(error));
   doc.pipe(res);
-  doc.fontSize(18).fillColor('#173F35').text(title).moveDown(0.5);
+  doc.fontSize(18).fillColor('#123724').text(title).moveDown(0.5);
   doc.fontSize(9).fillColor('#333333').text(`Diekspor: ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`).moveDown();
   if (!rows.length) doc.text('Belum ada data.');
   for (const row of rows) {

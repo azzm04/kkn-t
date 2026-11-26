@@ -180,7 +180,7 @@ export function AttendanceReport() {
                         </div>
                         <div className="attendance-counts">
                           {countItems.map(([key, label]) => (
-                            <span className={key} key={key}><b>{member.counts[key]}</b> {label}</span>
+                            <span className={key} key={key} data-zero={member.counts[key] === 0 ? "" : undefined}><b>{member.counts[key]}</b> {label}</span>
                           ))}
                         </div>
                       </summary>

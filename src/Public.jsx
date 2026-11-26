@@ -45,67 +45,67 @@ export function Botanical({ small = false }) {
           height="8"
           patternUnits="userSpaceOnUse"
         >
-          <circle cx="1" cy="1" r=".6" fill="#173F35" opacity=".07" />
+          <circle cx="1" cy="1" r=".6" fill="#123724" opacity=".07" />
         </pattern>
       </defs>
       <path
         d="M36 540V260C36 114 140 21 280 21s244 93 244 239v280"
-        stroke="#8B9C7C"
+        stroke="#859658"
         strokeWidth="1"
       />
       <g clipPath="url(#garden-arch)">
-        <path d="M50 35h460v505H50z" fill="#DCE6D7" />
-        <circle cx="377" cy="161" r="62" fill="#E7BC67" />
-        <path d="M-20 422Q110 200 283 330T590 270V590H-20Z" fill="#A4B69A" />
-        <path d="M-20 482Q149 299 322 403T610 371V590H-20Z" fill="#708D6A" />
-        <path d="M-20 559Q163 368 362 467T610 425V590H-20Z" fill="#2D6B8F" />
+        <path d="M50 35h460v505H50z" fill="#EDEAC0" />
+        <circle cx="377" cy="161" r="62" fill="#F1B429" />
+        <path d="M-20 422Q110 200 283 330T590 270V590H-20Z" fill="#B4BE86" />
+        <path d="M-20 482Q149 299 322 403T610 371V590H-20Z" fill="#859658" />
+        <path d="M-20 559Q163 368 362 467T610 425V590H-20Z" fill="#3D104B" />
         <path
           d="M402 370Q252 438 315 540"
-          stroke="#F7F5EB"
+          stroke="#F5F1CF"
           strokeWidth="27"
           opacity=".63"
         />
         <path d="M50 35h460v505H50z" fill="url(#paper-dots)" />
         <path
           d="M-20 575Q163 552 362 572T610 560V590H-20Z"
-          fill="#1F6FB2"
+          fill="#79338F"
           opacity=".85"
         />
       </g>
-      <g stroke="#1B5E35" strokeWidth="3" strokeLinecap="round">
+      <g stroke="#123724" strokeWidth="3" strokeLinecap="round">
         <path d="M170 555C158 418 155 286 205 130" />
         <path d="M168 487C116 465 95 429 85 390" />
         <path d="M163 398C213 374 240 336 249 294" />
         <path d="M165 326C115 303 104 266 105 235" />
         <path d="M180 239C221 220 236 195 242 167" />
       </g>
-      <g fill="#1B5E35">
+      <g fill="#123724">
         <path d="M183 219C137 165 159 123 212 99C231 149 222 185 183 219Z" />
         <path d="M166 326C100 327 70 286 83 222C145 234 173 270 166 326Z" />
         <path d="M165 402C165 337 202 296 263 283C275 347 235 395 165 402Z" />
         <path d="M169 493C103 498 60 455 68 387C135 396 170 429 169 493Z" />
         <path d="M178 251C177 198 204 169 249 156C267 205 240 242 178 251Z" />
       </g>
-      <g stroke="#95AD87" strokeWidth="1.3" opacity=".8">
+      <g stroke="#859658" strokeWidth="1.3" opacity=".8">
         <path d="m186 207 20-91M158 313l-66-77M176 388l75-90M158 481l-80-80M188 239l51-71" />
       </g>
-      <g stroke="#1B5E35" strokeWidth="2.5">
+      <g stroke="#123724" strokeWidth="2.5">
         <path d="M425 558q-12-126 29-245M436 429q-55-3-71-40M441 401q50-16 64-50" />
       </g>
-      <g fill="#B8C5A0" stroke="#1B5E35" strokeWidth="1.5">
+      <g fill="#C9CF9A" stroke="#123724" strokeWidth="1.5">
         <path d="M441 402c-2-44 22-63 61-64 10 39-17 66-61 64Z" />
         <path d="M436 435c-44 8-73-12-79-51 42-8 72 10 79 51Z" />
         <path d="M449 352c-21-29-16-56 9-77 28 25 27 51-9 77Z" />
         <path d="M427 496c-2-41 20-62 59-65 9 40-14 64-59 65Z" />
       </g>
-      <path d="M32 555h496" stroke="#1B5E35" strokeWidth="2" />
-      <g fill="#1B5E35">
+      <path d="M32 555h496" stroke="#123724" strokeWidth="2" />
+      <g fill="#123724">
         <circle cx="301" cy="102" r="3" />
         <path d="m111 113 2-10 2 10 10 2-10 2-2 10-2-10-10-2zM470 224l2-10 2 10 10 2-10 2-2 10-2-10-10-2z" />
       </g>
       <path
         d="M303 225q12-13 24 0M327 225q12-13 24 0"
-        stroke="#1B5E35"
+        stroke="#123724"
         strokeWidth="2"
         strokeLinecap="round"
       />
