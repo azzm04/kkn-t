@@ -264,7 +264,7 @@ export function Login() {
         </div>
         <Botanical small />
         <span className="login-art-footer">
-          KKNT PAK BIMA · BERTUMBUH BERSAMA
+          KKNT PAK BIMA · GEMA CIPTA
         </span>
       </div>
       <main className="login-main">

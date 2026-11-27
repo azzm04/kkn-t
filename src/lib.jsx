@@ -120,7 +120,7 @@ export function Logo({ light = false, compact = false }) {
       </span>
       <span className="brand-label">
         Suling <b>Karya</b>
-        <small>BERTUMBUH BERSAMA</small>
+        <small>GEMA CIPTA</small>
       </span>
     </Link>
   );
