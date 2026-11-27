@@ -211,9 +211,7 @@ export function Landing() {
             KULIAH KERJA NYATA TEMATIK
           </div>
           <h1>
-            Langkah kecil.
-            <br />
-            Tumbuh <span>bersama.</span>
+            Saat Gema Menjadi <span>Rupa.</span>
           </h1>
           <p>
             Ruang kolaborasi Suling Karya. Menyatukan ide, merawat kebersamaan,
