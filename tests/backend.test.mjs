@@ -637,6 +637,61 @@ test('isolated real SQLite backend integration', async t => {
     const persisted = (await request('/api/finance', { cookie: admin.cookie })).body; assert.equal(persisted.balance, 75000);
     assert.ok((await request('/api/activities', { cookie: admin.cookie })).body.some(a => a.id === event.id));
   });
+  await t.test('IoT: device CRUD is BPH/superadmin only, token issued once, modes compute expected on/off state', async () => {
+    const freshMember = await login('astama.naufal');
+    await request('/api/iot/devices', { cookie: freshMember.cookie, status: 403 });
+    const created = (await request('/api/iot/devices', { cookie: admin.cookie, method: 'POST', body: { name: 'Pompa Vertical Garden', location: 'Rooftop', mode: 'off' } })).body;
+    assert.equal(typeof created.token, 'string');
+    assert.ok(created.token.startsWith('dev_'));
+    assert.equal(created.state, 'off');
+    assert.equal(created.online, false);
+    // Mode 'on' paksa menyala terus.
+    const turnedOn = (await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'PUT', body: { name: created.name, location: created.location, mode: 'on' } })).body;
+    assert.equal(turnedOn.state, 'on');
+    assert.equal(turnedOn.token, undefined); // token mentah tidak pernah dikembalikan lagi setelah dibuat.
+    // Mode cycle: nyala 2 detik, mati 100 detik -- baru saja diset jadi fase harus "on".
+    const cycling = (await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'PUT', body: { name: created.name, location: created.location, mode: 'cycle', cycle: { onSeconds: 2, offSeconds: 100 } } })).body;
+    assert.equal(cycling.state, 'on');
+    await new Promise(resolve => setTimeout(resolve, 2200));
+    const afterOnWindow = (await request('/api/iot/devices', { cookie: admin.cookie })).body.find(d => d.id === created.id);
+    assert.equal(afterOnWindow.state, 'off');
+    // Validasi input: durasi 0/negatif/non-integer ditolak.
+    await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'PUT', body: { name: created.name, location: created.location, mode: 'cycle', cycle: { onSeconds: 0, offSeconds: 10 } }, status: 400 });
+    // Mode schedule: jadwal format salah ditolak; format benar diterima.
+    await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'PUT', body: { name: created.name, location: created.location, mode: 'schedule', schedule: { entries: [{ start: '25:00', end: '06:00' }] } }, status: 400 });
+    const scheduled = (await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'PUT', body: { name: created.name, location: created.location, mode: 'schedule', schedule: { entries: [{ start: '00:00', end: '23:59' }] } } })).body;
+    assert.equal(scheduled.state, 'on'); // rentang hampir sepanjang hari pasti mencakup waktu sekarang.
+  });
+  await t.test('IoT: ESP32 device endpoints use X-Device-Token, never a login session', async () => {
+    const freshMember = await login('astama.naufal');
+    const created = (await request('/api/iot/devices', { cookie: admin.cookie, method: 'POST', body: { name: 'Pompa Uji Token', location: '', mode: 'on' } })).body;
+    const bad = await fetch(`${base}/api/iot/command`, { headers: { 'X-Device-Token': 'token-salah' } });
+    assert.equal(bad.status, 401);
+    const good = await fetch(`${base}/api/iot/command`, { headers: { 'X-Device-Token': created.token } });
+    assert.equal(good.status, 200);
+    const payload = await good.json();
+    assert.equal(payload.state, 'on');
+    assert.equal(typeof payload.pollIntervalSeconds, 'number');
+    // Device yang baru saja polling harus langsung terbaca online dari sisi admin.
+    const afterPoll = (await request('/api/iot/devices', { cookie: admin.cookie })).body.find(d => d.id === created.id);
+    assert.equal(afterPoll.online, true);
+    // Report status aktual tersimpan sebagai event, bisa dilihat admin.
+    const report = await fetch(`${base}/api/iot/report`, { method: 'POST', headers: { 'X-Device-Token': created.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ state: 'on' }) });
+    assert.equal(report.status, 200);
+    const events = (await request(`/api/iot/devices/${created.id}/events`, { cookie: admin.cookie })).body;
+    assert.equal(events.length, 1);
+    assert.equal(events[0].actualState, 'on');
+    // Token lama tidak berlaku lagi setelah diregenerasi.
+    const regenerated = (await request(`/api/iot/devices/${created.id}/regenerate-token`, { cookie: admin.cookie, method: 'POST' })).body;
+    const staleToken = await fetch(`${base}/api/iot/command`, { headers: { 'X-Device-Token': created.token } });
+    assert.equal(staleToken.status, 401);
+    const freshToken = await fetch(`${base}/api/iot/command`, { headers: { 'X-Device-Token': regenerated.token } });
+    assert.equal(freshToken.status, 200);
+    // Hapus perangkat: member biasa tidak boleh, superadmin boleh.
+    await request(`/api/iot/devices/${created.id}`, { cookie: freshMember.cookie, method: 'DELETE', status: 403 });
+    await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'DELETE' });
+    await request('/api/iot/devices', { cookie: admin.cookie });
+  });
   await t.test('login endpoint rate limits repeated failures with JSON errors', async () => {
     let limited = false;
     for (let i = 0; i < 23; i++) {

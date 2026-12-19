@@ -46,12 +46,15 @@ export function openStore(dataDir, rosterPath) {
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, userId INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, actorId INTEGER REFERENCES users(id), action TEXT NOT NULL, entityType TEXT NOT NULL, entityId INTEGER, details TEXT NOT NULL, createdAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS iot_devices(id INTEGER PRIMARY KEY, tokenHash TEXT NOT NULL UNIQUE, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS iot_events(id INTEGER PRIMARY KEY, deviceId INTEGER NOT NULL REFERENCES iot_devices(id) ON DELETE CASCADE, data TEXT NOT NULL, createdAt TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS attendance_user ON attendance(userId);
     CREATE INDEX IF NOT EXISTS notifications_user_created ON notifications(userId,id DESC);
     CREATE INDEX IF NOT EXISTS notifications_unread ON notifications(userId,readAt);
     CREATE INDEX IF NOT EXISTS documentation_activity ON documentation(activityId);
     CREATE INDEX IF NOT EXISTS files_entity ON files(kind,entityId);
-    CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);`);
+    CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+    CREATE INDEX IF NOT EXISTS iot_events_device_created ON iot_events(deviceId,id DESC);`);
   const atomic = fn => { db.exec('BEGIN IMMEDIATE'); try { const value = fn(); db.exec('COMMIT'); return value; } catch (error) { db.exec('ROLLBACK'); throw error; } };
   if (!db.prepare("SELECT value FROM metadata WHERE key='bootstrapped'").get()) {
     const roster = JSON.parse(readFileSync(rosterPath, 'utf8'));

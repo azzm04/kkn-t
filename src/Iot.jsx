@@ -1,0 +1,352 @@
+import React, { useState } from "react";
+import {
+  Droplets,
+  Plus,
+  Pencil,
+  Trash2,
+  KeyRound,
+  Power,
+  Timer,
+  CalendarClock,
+  Wifi,
+  WifiOff,
+  Copy,
+  X,
+} from "lucide-react";
+import {
+  api,
+  useResource,
+  Resource,
+  PageHead,
+  Button,
+  Field,
+  ErrorNotice,
+  Success,
+  Submit,
+  useSubmit,
+  Empty,
+} from "./lib";
+
+const MODE_LABEL = {
+  off: "Mati terus",
+  on: "Nyala terus",
+  cycle: "Siklus berulang",
+  schedule: "Jadwal jam",
+};
+
+function dateTime(value) {
+  if (!value) return "Belum pernah";
+  return new Date(value).toLocaleString("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+// Token perangkat hanya pernah ditampilkan SEKALI (saat dibuat/diregenerasi) --
+// server tidak pernah menyimpannya dalam bentuk yang bisa ditampilkan lagi.
+function TokenReveal({ token, onClose }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    await navigator.clipboard.writeText(token);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+  return (
+    <div className="notice info token-reveal">
+      <KeyRound size={19} aria-hidden="true" />
+      <div className="token-reveal-text">
+        <strong>Token perangkat (catat sekarang, tidak akan ditampilkan lagi):</strong>
+        <code className="token-value">{token}</code>
+        <p>
+          Tempelkan token ini ke firmware ESP32 (header <code>X-Device-Token</code>).
+          Jika hilang, buat token baru lewat tombol "Buat ulang token" — token lama
+          langsung berhenti berfungsi.
+        </p>
+      </div>
+      <div className="token-reveal-actions">
+        <Button type="button" variant="secondary" onClick={copy}>
+          <Copy size={16} /> {copied ? "Tersalin" : "Salin"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onClose}>
+          <X size={16} /> Tutup
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ScheduleEditor({ entries, onChange }) {
+  function update(i, field, value) {
+    onChange(entries.map((e, idx) => (idx === i ? { ...e, [field]: value } : e)));
+  }
+  function remove(i) {
+    onChange(entries.filter((_, idx) => idx !== i));
+  }
+  function add() {
+    onChange([...entries, { start: "06:00", end: "06:10" }]);
+  }
+  return (
+    <div className="iot-schedule-editor">
+      {entries.length === 0 && (
+        <p className="muted">Belum ada jadwal. Tambahkan rentang jam nyala.</p>
+      )}
+      {entries.map((entry, i) => (
+        <div className="iot-schedule-row" key={i}>
+          <input
+            type="time"
+            value={entry.start}
+            onChange={(e) => update(i, "start", e.target.value)}
+            required
+          />
+          <span>sampai</span>
+          <input
+            type="time"
+            value={entry.end}
+            onChange={(e) => update(i, "end", e.target.value)}
+            required
+          />
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => remove(i)}
+            aria-label="Hapus jadwal ini"
+          >
+            <Trash2 size={16} />
+          </button>
+        </div>
+      ))}
+      <Button type="button" variant="secondary" onClick={add}>
+        <Plus size={16} /> Tambah rentang jam
+      </Button>
+    </div>
+  );
+}
+
+function DeviceForm({ device, onClose, onSaved }) {
+  const s = useSubmit();
+  const [name, setName] = useState(device?.name || "");
+  const [location, setLocation] = useState(device?.location || "");
+  const [mode, setMode] = useState(device?.mode || "off");
+  const [onSeconds, setOnSeconds] = useState(device?.cycle?.onSeconds ?? 10);
+  const [offSeconds, setOffSeconds] = useState(device?.cycle?.offSeconds ?? 50);
+  const [entries, setEntries] = useState(device?.schedule?.entries || []);
+
+  async function submit(e) {
+    e.preventDefault();
+    const body = { name, location, mode };
+    if (mode === "cycle") body.cycle = { onSeconds: Number(onSeconds), offSeconds: Number(offSeconds) };
+    if (mode === "schedule") body.schedule = { entries };
+    const ok = await s.run(async () => {
+      const saved = device
+        ? await api(`/iot/devices/${device.id}`, { method: "PUT", body })
+        : await api("/iot/devices", { method: "POST", body });
+      onSaved(saved);
+    });
+    if (ok && !device) onClose();
+  }
+
+  return (
+    <form className="panel form-stack editor-panel" onSubmit={submit}>
+      <ErrorNotice message={s.error} />
+      <Field
+        label="Nama perangkat"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        required
+        placeholder="Pompa Vertical Garden"
+      />
+      <Field
+        label="Lokasi"
+        value={location}
+        onChange={(e) => setLocation(e.target.value)}
+        placeholder="Rooftop / Kebun belakang"
+      />
+      <Field label="Mode kontrol">
+        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="off">Mati terus</option>
+          <option value="on">Nyala terus</option>
+          <option value="cycle">Siklus berulang (nyala X detik, mati Y detik)</option>
+          <option value="schedule">Jadwal jam tertentu</option>
+        </select>
+      </Field>
+      {mode === "cycle" && (
+        <div className="form-grid">
+          <Field
+            label="Durasi nyala (detik)"
+            type="number"
+            min={1}
+            max={86400}
+            value={onSeconds}
+            onChange={(e) => setOnSeconds(e.target.value)}
+            required
+          />
+          <Field
+            label="Durasi mati (detik)"
+            type="number"
+            min={1}
+            max={86400}
+            value={offSeconds}
+            onChange={(e) => setOffSeconds(e.target.value)}
+            required
+          />
+        </div>
+      )}
+      {mode === "schedule" && (
+        <Field label="Rentang jam nyala (WIB)">
+          <ScheduleEditor entries={entries} onChange={setEntries} />
+        </Field>
+      )}
+      <Success message={s.success} />
+      <div className="form-actions">
+        <Submit busy={s.busy}>{device ? "Simpan perubahan" : "Tambah perangkat"}</Submit>
+        <Button type="button" variant="secondary" onClick={onClose}>
+          Batal
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function DeviceCard({ device, onEdit, onChanged }) {
+  const s = useSubmit();
+  const [revealedToken, setRevealedToken] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  async function regenerateToken() {
+    await s.run(async () => {
+      const result = await api(`/iot/devices/${device.id}/regenerate-token`, { method: "POST" });
+      setRevealedToken(result.token);
+      onChanged();
+    }, "Token baru dibuat.");
+  }
+  async function remove() {
+    await s.run(async () => {
+      await api(`/iot/devices/${device.id}`, { method: "DELETE" });
+      onChanged();
+    }, "Perangkat dihapus.");
+  }
+
+  return (
+    <div className="panel iot-device-card">
+      <div className="iot-device-head">
+        <div>
+          <h3>
+            <Droplets size={18} aria-hidden="true" /> {device.name}
+          </h3>
+          {device.location && <p className="muted">{device.location}</p>}
+        </div>
+        <span className={`badge ${device.online ? "approved" : "rejected"}`}>
+          {device.online ? <Wifi size={14} /> : <WifiOff size={14} />}{" "}
+          {device.online ? "Online" : "Offline"}
+        </span>
+      </div>
+      <div className="iot-device-meta">
+        <span>
+          <Power size={15} aria-hidden="true" /> Mode: <strong>{MODE_LABEL[device.mode]}</strong>
+        </span>
+        {device.mode === "cycle" && (
+          <span>
+            <Timer size={15} aria-hidden="true" /> Nyala {device.cycle.onSeconds}d / mati{" "}
+            {device.cycle.offSeconds}d
+          </span>
+        )}
+        {device.mode === "schedule" && (
+          <span>
+            <CalendarClock size={15} aria-hidden="true" /> {device.schedule.entries.length} rentang
+            jadwal
+          </span>
+        )}
+        <span>
+          Status saat ini:{" "}
+          <strong className={device.state === "on" ? "iot-state-on" : "iot-state-off"}>
+            {device.state === "on" ? "MENYALA" : "MATI"}
+          </strong>
+        </span>
+        <span className="muted">Terakhir lapor: {dateTime(device.lastSeenAt)}</span>
+      </div>
+      {revealedToken && (
+        <TokenReveal token={revealedToken} onClose={() => setRevealedToken(null)} />
+      )}
+      <ErrorNotice message={s.error} />
+      <Success message={s.success} />
+      <div className="iot-device-actions">
+        <Button type="button" variant="secondary" onClick={() => onEdit(device)}>
+          <Pencil size={16} /> Atur
+        </Button>
+        <Button type="button" variant="secondary" onClick={regenerateToken} disabled={s.busy}>
+          <KeyRound size={16} /> Buat ulang token
+        </Button>
+        {confirmDelete ? (
+          <>
+            <Button type="button" variant="danger" onClick={remove} disabled={s.busy}>
+              Konfirmasi hapus
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>
+              Batal
+            </Button>
+          </>
+        ) : (
+          <Button type="button" variant="secondary" onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={16} /> Hapus
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function IotDevices() {
+  const r = useResource("/iot/devices");
+  const [editing, setEditing] = useState(null); // null = tertutup, {} = form tambah baru, device = form edit
+  const [newToken, setNewToken] = useState(null);
+
+  function handleSaved(saved) {
+    r.reload();
+    if (saved.token) setNewToken(saved);
+    setEditing(null);
+  }
+
+  return (
+    <>
+      <PageHead
+        eyebrow="MONITORING VERTICAL GARDEN"
+        title="Perangkat IoT."
+        description="Kelola pompa air otomatis berbasis ESP32 — nyalakan manual, atur siklus on/off, atau jadwal jam tertentu."
+      >
+        <Button type="button" onClick={() => setEditing({})}>
+          <Plus size={18} /> Tambah perangkat
+        </Button>
+      </PageHead>
+      {newToken && (
+        <TokenReveal token={newToken.token} onClose={() => setNewToken(null)} />
+      )}
+      {editing && (
+        <DeviceForm
+          device={editing.id ? editing : null}
+          onClose={() => setEditing(null)}
+          onSaved={handleSaved}
+        />
+      )}
+      <Resource resource={r}>
+        {r.data && r.data.length === 0 && !editing && (
+          <Empty
+            title="Belum ada perangkat IoT."
+            text="Tambahkan perangkat pertama untuk mulai memonitor dan mengontrol pompa."
+          />
+        )}
+        {r.data && r.data.length > 0 && (
+          <div className="iot-device-grid">
+            {r.data.map((device) => (
+              <DeviceCard
+                key={device.id}
+                device={device}
+                onEdit={(d) => setEditing(d)}
+                onChanged={() => r.reload()}
+              />
+            ))}
+          </div>
+        )}
+      </Resource>
+    </>
+  );
+}

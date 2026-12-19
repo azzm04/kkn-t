@@ -34,6 +34,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   MoreHorizontal,
+  Droplets,
 } from "lucide-react";
 import {
   Auth,
@@ -53,6 +54,7 @@ import { Dashboard, MyAttendance, Login } from "./Workspace";
 import { Finance, FinanceEditor } from "./Finance";
 import { NotificationCenter } from "./Notifications";
 import { AttendanceReport } from "./AttendanceReport";
+import { IotDevices } from "./Iot";
 import {
   Users as UserList,
   UserEditor,
@@ -75,6 +77,7 @@ function RouteFocus() {
       "/app/absensi": "Kehadiran saya",
       "/app/rekap-kehadiran": "Rekap kehadiran",
       "/app/anggaran": "Keuangan",
+      "/app/iot": "Perangkat IoT",
       "/app/pengguna": "Anggota & akses",
       "/app/pengaturan": "Pengaturan",
     };
@@ -342,6 +345,12 @@ function SidebarContent({ collapsed = false }) {
             <span className="sidebar-nav-label">Rekap kehadiran</span>
           </NavLink>
         )}
+        {["superadmin", "bph"].includes(user.role) && (
+          <NavLink to="/app/iot" title={collapsed ? "Perangkat IoT" : undefined}>
+            <Droplets size={19} />
+            <span className="sidebar-nav-label">Perangkat IoT</span>
+          </NavLink>
+        )}
         {user.role === "superadmin" && (
           <>
             <div className="sidebar-label sidebar-nav-label">ADMINISTRASI</div>
@@ -588,6 +597,9 @@ export default function App() {
                 <Route path="anggaran" element={<Finance />} />
                 <Route path="anggaran/baru" element={<FinanceEditor />} />
                 <Route path="anggaran/:id/edit" element={<FinanceEditor />} />
+                <Route element={<Protected bph />}>
+                  <Route path="iot" element={<IotDevices />} />
+                </Route>
                 <Route path="pengaturan" element={<AccountSettings />} />
                 <Route element={<Protected admin />}>
                   <Route path="pengguna" element={<UserList />} />

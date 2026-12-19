@@ -1,7 +1,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import multer from 'multer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,6 +229,74 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     if (!db.prepare('SELECT id FROM programs WHERE id=?').get(id)) fail(400, 'Program tidak ditemukan.');
     return id;
   };
+  // --- IoT (pompa vertical garden via ESP32) ---------------------------
+  // Device tidak pernah dihubungi langsung dari server (ESP32 ada di belakang
+  // NAT WiFi rumah/kos) — device yang polling keluar secara berkala ke
+  // /api/iot/command membawa token-nya sendiri, server cuma menjawab state
+  // apa yang seharusnya berlaku SAAT INI berdasarkan mode yang tersimpan.
+  const DEVICE_MODES = ['off', 'on', 'cycle', 'schedule'];
+  const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const deviceToken = () => `dev_${randomBytes(24).toString('base64url')}`;
+  const minutesOfDay = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+  const nowMinutesWIB = () => { const d = new Date(); return (d.getUTCHours() * 60 + d.getUTCMinutes() + 7 * 60) % 1440; };
+  function computeDeviceState(d) {
+    if (d.mode === 'off') return 'off';
+    if (d.mode === 'on') return 'on';
+    if (d.mode === 'cycle') {
+      const { onSeconds, offSeconds, anchorAt } = d.cycle;
+      const period = onSeconds + offSeconds;
+      if (period <= 0) return 'off';
+      const elapsed = Math.max(0, (Date.now() - Date.parse(anchorAt)) / 1000);
+      return (elapsed % period) < onSeconds ? 'on' : 'off';
+    }
+    if (d.mode === 'schedule') {
+      const current = nowMinutesWIB();
+      return (d.schedule?.entries || []).some(e => {
+        const start = minutesOfDay(e.start), end = minutesOfDay(e.end);
+        if (start === end) return false;
+        return start < end ? (current >= start && current < end) : (current >= start || current < end);
+      }) ? 'on' : 'off';
+    }
+    return 'off';
+  }
+  const positiveSeconds = (value, label) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 86400) fail(400, `${label} harus bilangan bulat 1–86400 detik.`);
+    return n;
+  };
+  const timeString = (value, label) => {
+    if (typeof value !== 'string' || !TIME_RE.test(value)) fail(400, `${label} harus berformat JJ:MM (00:00–23:59).`);
+    return value;
+  };
+  const scheduleEntries = value => {
+    if (!Array.isArray(value)) fail(400, 'Jadwal harus berupa daftar.');
+    if (value.length > 20) fail(400, 'Maksimal 20 jadwal.');
+    return value.map(e => ({ start: timeString(e?.start, 'Jam mulai'), end: timeString(e?.end, 'Jam selesai') }));
+  };
+  function editableDevice(source, existing) {
+    const name = text(source.name, 'Nama perangkat', 100, true);
+    const location = text(source.location, 'Lokasi', 150);
+    const mode = choice(source.mode, DEVICE_MODES, 'Mode');
+    let cycle = existing?.cycle || { onSeconds: 10, offSeconds: 50, anchorAt: now() };
+    if (source.cycle || mode === 'cycle') {
+      const onSeconds = positiveSeconds(source.cycle?.onSeconds ?? cycle.onSeconds, 'Durasi nyala');
+      const offSeconds = positiveSeconds(source.cycle?.offSeconds ?? cycle.offSeconds, 'Durasi mati');
+      // Fase siklus direset ke awal (mulai dari nyala) setiap kali durasinya
+      // diubah, atau saat baru berpindah KE mode cycle -- supaya perilaku yang
+      // terlihat selalu konsisten dengan angka yang baru disimpan.
+      const reset = existing?.mode !== 'cycle' || onSeconds !== cycle.onSeconds || offSeconds !== cycle.offSeconds;
+      cycle = { onSeconds, offSeconds, anchorAt: reset ? now() : cycle.anchorAt };
+    }
+    let schedule = existing?.schedule || { entries: [] };
+    if (source.schedule || mode === 'schedule') schedule = { entries: scheduleEntries(source.schedule?.entries ?? schedule.entries) };
+    return { name, location, mode, cycle, schedule };
+  }
+  const deviceView = row => {
+    const d = JSON.parse(row.data);
+    const online = d.lastSeenAt ? (Date.now() - Date.parse(d.lastSeenAt)) < 90000 : false;
+    return { id: Number(row.id), name: d.name, location: d.location, mode: d.mode, cycle: d.cycle, schedule: d.schedule, state: computeDeviceState(d), online, lastSeenAt: d.lastSeenAt || null, lastReportedState: d.lastReportedState || null, createdAt: d.createdAt, updatedAt: d.updatedAt };
+  };
+  const iotDevice = id => db.prepare('SELECT id,data FROM iot_devices WHERE id=?').get(integer(id, 'Perangkat')) || fail(404, 'Perangkat tidak ditemukan.');
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false, skipSuccessfulRequests: true, message: { error: 'Terlalu banyak percobaan masuk. Coba kembali dalam 15 menit.' } });
   // A real hash makes unknown usernames perform the same costly password check.
   const dummyPassword = hashPassword(randomBytes(24).toString('hex'));
@@ -743,6 +811,85 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const rows = activeTransactions().filter(t => !filter || t.programId === filter).map(t => ({ ...t, program: programs.find(p => p.id === t.programId)?.name || 'Umum', createdByName: user(t.createdBy)?.name || t.createdByName, updatedAt: wib(t.updatedAt) }));
     await sendReport(res, format, 'rekap-anggaran', 'Rekap Anggaran', [['Tanggal', 'date'], ['Jenis', 'type'], ['Judul', 'title', 40], ['Kategori', 'category'], ['Nominal (IDR)', 'amount'], ['Program', 'program', 35], ['Catatan', 'notes', 40], ['Diperbarui (WIB)', 'updatedAt', 28], ['Dicatat oleh', 'createdByName', 30]], rows);
   });
+
+  // --- Rute IoT ---------------------------------------------------------
+  // CRUD perangkat: hanya superadmin/BPH (privileged) yang mengelola.
+  app.get('/api/iot/devices', auth, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    res.json(db.prepare('SELECT id,data FROM iot_devices ORDER BY id').all().map(deviceView));
+  });
+  app.post('/api/iot/devices', auth, changedPassword, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    const data = { ...editableDevice(req.body, null), createdAt: now(), updatedAt: now(), lastSeenAt: null, lastReportedState: null };
+    const token = deviceToken();
+    const result = atomic(() => {
+      const inserted = db.prepare('INSERT INTO iot_devices(tokenHash,data) VALUES (?,?)').run(digest(token), JSON.stringify(data));
+      return db.prepare('SELECT id,data FROM iot_devices WHERE id=?').get(Number(inserted.lastInsertRowid));
+    });
+    audit(req.user.id, 'iot_device.create', 'iot_device', Number(result.id), { name: data.name });
+    // Token mentah cuma pernah dikirim SEKALI, saat baru dibuat -- tidak pernah
+    // disimpan dalam bentuk plain text, jadi tidak bisa ditampilkan lagi nanti.
+    res.json({ ...deviceView(result), token });
+  });
+  app.put('/api/iot/devices/:id', auth, changedPassword, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    const row = iotDevice(req.params.id);
+    const existing = JSON.parse(row.data);
+    const data = { ...existing, ...editableDevice(req.body, existing), updatedAt: now() };
+    db.prepare('UPDATE iot_devices SET data=? WHERE id=?').run(JSON.stringify(data), row.id);
+    audit(req.user.id, 'iot_device.update', 'iot_device', Number(row.id), { mode: data.mode });
+    res.json(deviceView({ id: row.id, data: JSON.stringify(data) }));
+  });
+  app.post('/api/iot/devices/:id/regenerate-token', auth, changedPassword, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    const row = iotDevice(req.params.id);
+    const token = deviceToken();
+    db.prepare('UPDATE iot_devices SET tokenHash=? WHERE id=?').run(digest(token), row.id);
+    audit(req.user.id, 'iot_device.regenerate_token', 'iot_device', Number(row.id), {});
+    res.json({ ...deviceView(row), token });
+  });
+  app.delete('/api/iot/devices/:id', auth, changedPassword, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    const row = iotDevice(req.params.id);
+    db.prepare('DELETE FROM iot_devices WHERE id=?').run(row.id);
+    audit(req.user.id, 'iot_device.delete', 'iot_device', Number(row.id), {});
+    res.json({ ok: true });
+  });
+  app.get('/api/iot/devices/:id/events', auth, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    const row = iotDevice(req.params.id);
+    const events = db.prepare('SELECT id,data,createdAt FROM iot_events WHERE deviceId=? ORDER BY id DESC LIMIT 50').all(row.id).map(e => ({ id: Number(e.id), ...JSON.parse(e.data), createdAt: e.createdAt }));
+    res.json(events);
+  });
+
+  // Endpoint khusus firmware ESP32 -- auth via token perangkat (header
+  // X-Device-Token), BUKAN sesi login seperti rute lain. Device polling
+  // berkala ke sini membawa token-nya; server membalas state yang SEHARUSNYA
+  // berlaku sekarang (dihitung dari mode tersimpan), device yang menerapkan.
+  const iotDeviceLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: req => req.get('x-device-token') || ipKeyGenerator(req.ip), message: { error: 'Terlalu banyak permintaan.' } });
+  const authDevice = (req, res, next) => {
+    const token = req.get('x-device-token');
+    if (typeof token !== 'string' || !token || token.length > 200) return res.status(401).json({ error: 'Token perangkat tidak valid.' });
+    const row = db.prepare('SELECT id,data FROM iot_devices WHERE tokenHash=?').get(digest(token));
+    if (!row) return res.status(401).json({ error: 'Token perangkat tidak dikenali.' });
+    req.device = { id: Number(row.id), data: JSON.parse(row.data) };
+    next();
+  };
+  app.get('/api/iot/command', iotDeviceLimiter, authDevice, (req, res) => {
+    const { id, data } = req.device;
+    const state = computeDeviceState(data);
+    const updated = { ...data, lastSeenAt: now(), lastReportedState: state };
+    db.prepare('UPDATE iot_devices SET data=? WHERE id=?').run(JSON.stringify(updated), id);
+    res.json({ state, mode: data.mode, cycle: data.mode === 'cycle' ? data.cycle : undefined, pollIntervalSeconds: 5 });
+  });
+  app.post('/api/iot/report', iotDeviceLimiter, authDevice, (req, res) => {
+    const { id, data } = req.device;
+    const actualState = choice(req.body.state, ['on', 'off'], 'Status');
+    db.prepare('UPDATE iot_devices SET data=? WHERE id=?').run(JSON.stringify({ ...data, lastSeenAt: now() }), id);
+    db.prepare('INSERT INTO iot_events(deviceId,data,createdAt) VALUES (?,?,?)').run(id, JSON.stringify({ actualState }), now());
+    res.json({ ok: true });
+  });
+
   app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
   app.use(express.static(path.join(root, 'dist'), { index: false, dotfiles: 'deny' }));
   app.get('/{*path}', (req, res, next) => {
