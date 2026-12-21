@@ -170,65 +170,77 @@ function DeviceForm({ device, onClose, onSaved }) {
     if (ok && !device) onClose();
   }
 
+  // Popup modal (bukan form inline di atas halaman) supaya tambah/atur
+  // perangkat tidak mendorong daftar kartu ke bawah -- sama pola
+  // .modal-overlay/.modal yang sudah dipakai konfirmasi hapus di modul lain.
   return (
-    <form className="panel form-stack editor-panel" onSubmit={submit}>
-      <ErrorNotice message={s.error} />
-      <Field
-        label="Nama perangkat"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        required
-        placeholder="Pompa Vertical Garden"
-      />
-      <Field
-        label="Lokasi"
-        value={location}
-        onChange={(e) => setLocation(e.target.value)}
-        placeholder="Rooftop / Kebun belakang"
-      />
-      <Field label="Mode kontrol">
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="off">Mati terus</option>
-          <option value="on">Nyala terus</option>
-          <option value="cycle">Siklus berulang (nyala X detik, mati Y detik)</option>
-          <option value="schedule">Jadwal jam tertentu</option>
-        </select>
-      </Field>
-      {mode === "cycle" && (
-        <div className="form-grid">
-          <Field
-            label="Durasi nyala (detik)"
-            type="number"
-            min={1}
-            max={86400}
-            value={onSeconds}
-            onChange={(e) => setOnSeconds(e.target.value)}
-            required
-          />
-          <Field
-            label="Durasi mati (detik)"
-            type="number"
-            min={1}
-            max={86400}
-            value={offSeconds}
-            onChange={(e) => setOffSeconds(e.target.value)}
-            required
-          />
-        </div>
-      )}
-      {mode === "schedule" && (
-        <Field label="Rentang jam nyala (WIB)">
-          <ScheduleEditor entries={entries} onChange={setEntries} />
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={device ? "Atur perangkat IoT" : "Tambah perangkat IoT"}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <form className="modal modal-wide form-stack" onSubmit={submit}>
+        <h2>{device ? "Atur perangkat." : "Tambah perangkat."}</h2>
+        <ErrorNotice message={s.error} />
+        <Field
+          label="Nama perangkat"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          placeholder="Pompa Vertical Garden"
+        />
+        <Field
+          label="Lokasi"
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+          placeholder="Rooftop / Kebun belakang"
+        />
+        <Field label="Mode kontrol">
+          <select value={mode} onChange={(e) => setMode(e.target.value)}>
+            <option value="off">Mati terus</option>
+            <option value="on">Nyala terus</option>
+            <option value="cycle">Siklus berulang (nyala X detik, mati Y detik)</option>
+            <option value="schedule">Jadwal jam tertentu</option>
+          </select>
         </Field>
-      )}
-      <Success message={s.success} />
-      <div className="form-actions">
-        <Submit busy={s.busy}>{device ? "Simpan perubahan" : "Tambah perangkat"}</Submit>
-        <Button type="button" variant="secondary" onClick={onClose}>
-          Batal
-        </Button>
-      </div>
-    </form>
+        {mode === "cycle" && (
+          <div className="form-grid">
+            <Field
+              label="Durasi nyala (detik)"
+              type="number"
+              min={1}
+              max={86400}
+              value={onSeconds}
+              onChange={(e) => setOnSeconds(e.target.value)}
+              required
+            />
+            <Field
+              label="Durasi mati (detik)"
+              type="number"
+              min={1}
+              max={86400}
+              value={offSeconds}
+              onChange={(e) => setOffSeconds(e.target.value)}
+              required
+            />
+          </div>
+        )}
+        {mode === "schedule" && (
+          <Field label="Rentang jam nyala (WIB)">
+            <ScheduleEditor entries={entries} onChange={setEntries} />
+          </Field>
+        )}
+        <Success message={s.success} />
+        <div className="modal-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Batal
+          </Button>
+          <Submit busy={s.busy}>{device ? "Simpan perubahan" : "Tambah perangkat"}</Submit>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -346,7 +358,7 @@ function DeviceCard({ device, onEdit, onChanged }) {
     await s.run(async () => {
       const result = await api(`/iot/devices/${device.id}/token`);
       setTokenPanel({ token: result.token });
-    });
+    }, ""); // bukan perubahan apa pun -- cuma melihat token yang sudah ada, tidak perlu notifikasi sukses.
   }
   async function regenerateToken() {
     await s.run(async () => {
