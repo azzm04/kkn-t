@@ -64,6 +64,7 @@ export function Users() {
             <option value="superadmin">Superadmin</option>
             <option value="bph">BPH</option>
             <option value="member">Anggota</option>
+            <option value="iot">Akun IoT</option>
           </select>
         </label>
       </div>
@@ -86,7 +87,9 @@ export function Users() {
                       ? "Anggota"
                       : u.role === "bph"
                         ? "BPH"
-                        : "Superadmin"}
+                        : u.role === "iot"
+                          ? "Akun IoT"
+                          : "Superadmin"}
                   </span>
                   <span
                     className={`badge ${u.active === false || u.active === 0 ? "rejected" : "approved"}`}
@@ -212,6 +215,7 @@ function UserForm({ user: u, programs, divisions }) {
               <option value="member">Anggota</option>
               <option value="bph">Badan Pengurus Harian</option>
               <option value="superadmin">Superadmin</option>
+              <option value="iot">Akun IoT (portal khusus)</option>
             </select>
           </Field>
           <Field label="Divisi">

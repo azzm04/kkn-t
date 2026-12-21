@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Droplets,
   Plus,
@@ -12,6 +12,9 @@ import {
   WifiOff,
   Copy,
   X,
+  History,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   api,
@@ -229,6 +232,63 @@ function DeviceForm({ device, onClose, onSaved }) {
   );
 }
 
+// Riwayat nyala/mati: 50 event terakhir dari /api/iot/devices/:id/events,
+// expand/collapse biar kartu tidak selalu panjang. Dipakai di dashboard
+// utama DAN portal IoT standalone (vg.sulingkarya.site) lewat komponen yang sama.
+function DeviceHistory({ deviceId }) {
+  const [open, setOpen] = useState(false);
+  const [events, setEvents] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open || events !== null) return;
+    api(`/iot/devices/${deviceId}/events`)
+      .then(setEvents)
+      .catch((e) => setError(e.message));
+  }, [open, deviceId, events]);
+
+  return (
+    <div className="iot-history">
+      <button
+        type="button"
+        className="iot-history-toggle"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+      >
+        <History size={15} aria-hidden="true" /> Riwayat nyala/mati
+        {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+      </button>
+      {open && (
+        <div className="iot-history-list">
+          <ErrorNotice message={error} />
+          {events === null && !error && (
+            <p className="muted">Memuat riwayat…</p>
+          )}
+          {events && events.length === 0 && (
+            <p className="muted">Belum ada riwayat nyala/mati.</p>
+          )}
+          {events && events.length > 0 && (
+            <ul>
+              {events.map((e) => (
+                <li key={e.id} className="iot-history-item">
+                  <span
+                    className={
+                      e.actualState === "on" ? "iot-state-on" : "iot-state-off"
+                    }
+                  >
+                    {e.actualState === "on" ? "MENYALA" : "MATI"}
+                  </span>
+                  <span className="muted">{dateTime(e.createdAt)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DeviceCard({ device, onEdit, onChanged }) {
   const s = useSubmit();
   const [tokenPanel, setTokenPanel] = useState(null); // null = tersembunyi, { token } = tampil (token bisa "" / null)
@@ -291,6 +351,7 @@ function DeviceCard({ device, onEdit, onChanged }) {
         </span>
         <span className="muted">Terakhir lapor: {dateTime(device.lastSeenAt)}</span>
       </div>
+      <DeviceHistory deviceId={device.id} />
       {tokenPanel && (
         <TokenReveal
           token={tokenPanel.token}
@@ -327,7 +388,7 @@ function DeviceCard({ device, onEdit, onChanged }) {
   );
 }
 
-export function IotDevices() {
+export function IotDevicesPanel({ heading = true }) {
   const r = useResource("/iot/devices");
   const [editing, setEditing] = useState(null); // null = tertutup, {} = form tambah baru, device = form edit
   const [newToken, setNewToken] = useState(null);
@@ -340,15 +401,24 @@ export function IotDevices() {
 
   return (
     <>
-      <PageHead
-        eyebrow="MONITORING VERTICAL GARDEN"
-        title="Perangkat IoT."
-        description="Kelola pompa air otomatis berbasis ESP32 — nyalakan manual, atur siklus on/off, atau jadwal jam tertentu."
-      >
-        <Button type="button" onClick={() => setEditing({})}>
-          <Plus size={18} /> Tambah perangkat
-        </Button>
-      </PageHead>
+      {heading && (
+        <PageHead
+          eyebrow="MONITORING VERTICAL GARDEN"
+          title="Perangkat IoT."
+          description="Kelola pompa air otomatis berbasis ESP32 — nyalakan manual, atur siklus on/off, atau jadwal jam tertentu."
+        >
+          <Button type="button" onClick={() => setEditing({})}>
+            <Plus size={18} /> Tambah perangkat
+          </Button>
+        </PageHead>
+      )}
+      {!heading && (
+        <div className="heading-actions" style={{ marginBottom: 16 }}>
+          <Button type="button" onClick={() => setEditing({})}>
+            <Plus size={18} /> Tambah perangkat
+          </Button>
+        </div>
+      )}
       {newToken && (
         <TokenReveal token={newToken.token} onClose={() => setNewToken(null)} />
       )}
@@ -381,4 +451,8 @@ export function IotDevices() {
       </Resource>
     </>
   );
+}
+
+export function IotDevices() {
+  return <IotDevicesPanel />;
 }

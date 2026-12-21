@@ -40,6 +40,10 @@ const passwordValid = value => {
   return value;
 };
 const privileged = user => user && ['superadmin', 'bph'].includes(user.role);
+// Akun role 'iot' adalah akun TERPISAH khusus portal IoT (vg.sulingkarya.site) --
+// tidak punya akses fitur lain (keuangan, kegiatan, dsb), hanya kelola perangkat IoT.
+// BPH/superadmin tetap bisa kelola IoT juga lewat halaman utama (/app/iot).
+const canManageIot = user => privileged(user) || user?.role === 'iot';
 const financeManager = user => user && (user.role === 'superadmin' || (user.role === 'bph' && /^Bendahara\b/i.test(user.bphTitle || '')));
 const manageActivity = (user, activity) => user && (privileged(user) || (activity.programId && user.coordinatorProgramIds.includes(activity.programId)));
 const BPH_TARGET = '__bph__';
@@ -61,6 +65,10 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   const { db, user, users, get, all, insert, update, audit, atomic, unpack } = store;
   const drive = driveOverride || createDrive();
   const app = express();
+  // Portal terpisah khusus IoT (frontend/bundle beda, backend sama) dilayani
+  // di subdomain ini -- lihat blok static-serving di bawah dan pembatasan
+  // login per-host di /api/auth/login.
+  const iotPortalHost = process.env.IOT_PORTAL_HOST || 'vg.sulingkarya.site';
   app.locals.db = db;
   app.locals.close = () => db.close();
   app.disable('x-powered-by');
@@ -82,12 +90,26 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
       const session = db.prepare('SELECT * FROM sessions WHERE token=? AND expires>?').get(digest(token), Date.now());
       if (session) {
         const current = user(session.userId);
-        if (current?.active) { req.user = current; req.sessionToken = digest(token); }
+        // Sesi akun 'iot' hanya valid di host portal IoT, dan sebaliknya -- pertahanan
+        // berlapis selain pembatasan di /api/auth/login (misal jika token entah
+        // bagaimana dikirim ke host yang salah secara manual, bukan lewat browser).
+        const requestHost = (req.get('host') || '').split(':')[0].toLowerCase();
+        const hostMatches = (requestHost === iotPortalHost) === (current?.role === 'iot');
+        if (current?.active && hostMatches) { req.user = current; req.sessionToken = digest(token); }
       }
     }
     next();
   });
   const auth = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
+  // Akun role 'iot' hanya boleh menyentuh rute IoT (dan /api/auth/* umum seperti
+  // logout/ganti sandi) -- bukan sekadar UI yang disembunyikan, endpoint lain
+  // (keuangan, kegiatan, anggota, dst) ditolak eksplisit di level server juga.
+  app.use('/api', (req, res, next) => {
+    if (req.user?.role === 'iot' && !req.path.startsWith('/iot/') && !req.path.startsWith('/auth/')) {
+      return res.status(403).json({ error: 'Akun IoT hanya dapat mengakses fitur perangkat IoT.' });
+    }
+    next();
+  });
   const admin = (req, res, next) => req.user?.role === 'superadmin' ? next() : res.status(403).json({ error: 'Hanya superadmin yang diizinkan.' });
   const changedPassword = (req, res, next) => req.user?.mustChangePassword ? res.status(403).json({ error: 'Ganti kata sandi sementara melalui Pengaturan terlebih dahulu.', code: 'PASSWORD_CHANGE_REQUIRED' }) : next();
   const activity = id => get('activities', integer(id)) || fail(404, 'Kegiatan tidak ditemukan.');
@@ -309,6 +331,14 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     const valid = checkPassword(password, row?.password || dummyPassword);
     const current = unpack(row);
     if (!valid || !current?.active) fail(401, 'Username atau kata sandi salah.');
+    // Portal IoT (vg.sulingkarya.site) dan ruang tim utama (sulingkarya.site) adalah
+    // dua pintu masuk TERPISAH: akun peran 'iot' hanya bisa masuk lewat portal IoT,
+    // dan akun lain tidak bisa masuk lewat portal IoT -- menjaga keduanya tetap terpisah
+    // meski berbagi backend/database yang sama.
+    const requestHost = (req.get('host') || '').split(':')[0].toLowerCase();
+    const onIotPortal = requestHost === iotPortalHost;
+    if (onIotPortal && current.role !== 'iot') fail(403, 'Portal ini khusus untuk akun IoT.');
+    if (!onIotPortal && current.role === 'iot') fail(403, `Akun IoT hanya dapat masuk melalui portal khusus (https://${iotPortalHost}).`);
     const token = randomBytes(32).toString('hex');
     db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
     if (req.sessionToken) db.prepare('DELETE FROM sessions WHERE token=?').run(req.sessionToken);
@@ -696,7 +726,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
 
   function editableUser(body, old = {}) {
     const source = { ...old, ...body };
-    const role = choice(source.role, ['superadmin', 'bph', 'member'], 'Peran');
+    const role = choice(source.role, ['superadmin', 'bph', 'member', 'iot'], 'Peran');
     const username = text(source.username, 'Username', 80, true).toLowerCase();
     if (!/^[a-z0-9][a-z0-9._-]{2,79}$/.test(username)) fail(400, 'Username harus 3–80 huruf kecil, angka, titik, garis bawah, atau tanda hubung.');
     const programIds = list(source.programIds ?? [], 'Keanggotaan program').map(programId);
@@ -813,13 +843,14 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   });
 
   // --- Rute IoT ---------------------------------------------------------
-  // CRUD perangkat: hanya superadmin/BPH (privileged) yang mengelola.
+  // CRUD perangkat: superadmin/BPH (privileged) ATAU akun berperan 'iot'
+  // (akun khusus portal vg.sulingkarya.site) yang mengelola.
   app.get('/api/iot/devices', auth, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     res.json(db.prepare('SELECT id,data FROM iot_devices ORDER BY id').all().map(deviceView));
   });
   app.post('/api/iot/devices', auth, changedPassword, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     const token = deviceToken();
     // Token juga disimpan plain text di kolom data (selain tokenHash untuk
     // lookup cepat saat device polling) supaya pengurus bisa melihatnya lagi
@@ -833,7 +864,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.json({ ...deviceView(result), token });
   });
   app.put('/api/iot/devices/:id', auth, changedPassword, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     const row = iotDevice(req.params.id);
     const existing = JSON.parse(row.data);
     const data = { ...existing, ...editableDevice(req.body, existing), updatedAt: now() };
@@ -842,7 +873,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
     res.json(deviceView({ id: row.id, data: JSON.stringify(data) }));
   });
   app.post('/api/iot/devices/:id/regenerate-token', auth, changedPassword, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     const row = iotDevice(req.params.id);
     const existing = JSON.parse(row.data);
     const token = deviceToken();
@@ -854,21 +885,21 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   // Lihat ulang token perangkat (plain text, tersimpan di kolom data) --
   // dipakai tombol "Lihat token" di halaman web, tidak perlu regenerasi.
   app.get('/api/iot/devices/:id/token', auth, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     const row = iotDevice(req.params.id);
     const data = JSON.parse(row.data);
     audit(req.user.id, 'iot_device.view_token', 'iot_device', Number(row.id), {});
     res.json({ token: data.token || null });
   });
   app.delete('/api/iot/devices/:id', auth, changedPassword, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     const row = iotDevice(req.params.id);
     db.prepare('DELETE FROM iot_devices WHERE id=?').run(row.id);
     audit(req.user.id, 'iot_device.delete', 'iot_device', Number(row.id), {});
     res.json({ ok: true });
   });
   app.get('/api/iot/devices/:id/events', auth, (req, res) => {
-    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    if (!canManageIot(req.user)) fail(403, 'Hanya pengurus atau akun IoT yang dapat mengelola perangkat IoT.');
     const row = iotDevice(req.params.id);
     const events = db.prepare('SELECT id,data,createdAt FROM iot_events WHERE deviceId=? ORDER BY id DESC LIMIT 50').all(row.id).map(e => ({ id: Number(e.id), ...JSON.parse(e.data), createdAt: e.createdAt }));
     res.json(events);
@@ -906,7 +937,12 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   app.use(express.static(path.join(root, 'dist'), { index: false, dotfiles: 'deny' }));
   app.get('/{*path}', (req, res, next) => {
     if (!req.accepts('html')) return next();
-    res.sendFile(path.join(root, 'dist/index.html'), error => { if (error) next(error); });
+    // Dua bundle frontend dari satu build Vite (lihat vite.config.js) --
+    // portal IoT standalone mendapat index-iot.html di subdomainnya sendiri,
+    // ruang tim utama tetap index.html di domain utama.
+    const requestHost = (req.get('host') || '').split(':')[0].toLowerCase();
+    const htmlFile = requestHost === iotPortalHost ? 'dist/index-iot.html' : 'dist/index.html';
+    res.sendFile(path.join(root, htmlFile), error => { if (error) next(error); });
   });
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);

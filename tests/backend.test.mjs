@@ -4,10 +4,33 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import http from 'node:http';
 import ExcelJS from 'exceljs';
 import { createApp } from '../server/app.mjs';
 
 const origin = 'http://localhost:5173';
+// fetch() tidak mengizinkan override header Host (header "forbidden" di spec) --
+// dipakai node:http langsung untuk simulasi request dari subdomain portal IoT
+// (vg.sulingkarya.site) tanpa benar-benar perlu DNS/koneksi ke domain itu.
+function requestWithHost(targetUrl, { method = 'GET', headers = {}, body, host } = {}) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(targetUrl);
+    const req = http.request({
+      host: url.hostname,
+      port: url.port,
+      path: url.pathname + url.search,
+      method,
+      headers: { ...headers, ...(host ? { Host: host } : {}) },
+    }, res => {
+      let data = '';
+      res.on('data', c => { data += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: data }));
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type /Catalog>>endobj\n%%EOF');
 const form = (fields, files = []) => {
@@ -70,25 +93,33 @@ test('isolated real SQLite backend integration', async t => {
   const credentialPath = path.join(dataDir, 'initial-credentials.csv');
   const credentials = new Map(readFileSync(credentialPath, 'utf8').trim().split('\n').slice(1).map(line => { const values = JSON.parse(`[${line}]`); return [values[1], values[2]]; }));
   const changed = new Set();
-  async function request(route, { cookie, method = 'GET', body, status = 200, requestOrigin = origin, raw = false } = {}) {
+  async function request(route, { cookie, method = 'GET', body, status = 200, requestOrigin = origin, host, raw = false } = {}) {
     const headers = {};
     if (cookie) headers.Cookie = cookie;
     if (requestOrigin) headers.Origin = requestOrigin;
     if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+    if (host) {
+      const payload = body ? JSON.stringify(body) : undefined;
+      const result = await requestWithHost(base + route, { method, headers, body: payload, host });
+      const parsed = result.text ? JSON.parse(result.text) : null;
+      assert.equal(result.status, status, `${method} ${route} (host=${host}): ${parsed?.error || 'unexpected response status'}`);
+      const getHeader = k => { const v = result.headers[k.toLowerCase()]; return Array.isArray(v) ? v[0] : v; };
+      return { body: parsed, response: { status: result.status, headers: { get: getHeader } } };
+    }
     const response = await fetch(base + route, { method, headers, body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined });
     if (raw) { assert.equal(response.status, status, route); return response; }
     const result = await response.json();
     assert.equal(response.status, status, `${method} ${route}: ${result.error || 'unexpected response status'}`);
     return { body: result, response };
   }
-  async function login(username, change = true) {
-    const result = await request('/api/auth/login', { method: 'POST', body: { username, password: credentials.get(username) } });
+  async function login(username, change = true, host) {
+    const result = await request('/api/auth/login', { method: 'POST', body: { username, password: credentials.get(username) }, host });
     const cookie = result.response.headers.get('set-cookie').split(';')[0];
     assert.match(result.response.headers.get('set-cookie'), /HttpOnly/i);
     assert.match(result.response.headers.get('set-cookie'), /SameSite=Lax/i);
     if (change && !changed.has(username)) {
       const next = randomBytes(22).toString('base64url');
-      await request('/api/auth/password', { cookie, method: 'POST', body: { currentPassword: credentials.get(username), newPassword: next } });
+      await request('/api/auth/password', { cookie, method: 'POST', body: { currentPassword: credentials.get(username), newPassword: next }, host });
       credentials.set(username, next); changed.add(username);
     }
     return { cookie, user: result.body };
@@ -691,6 +722,38 @@ test('isolated real SQLite backend integration', async t => {
     await request(`/api/iot/devices/${created.id}`, { cookie: freshMember.cookie, method: 'DELETE', status: 403 });
     await request(`/api/iot/devices/${created.id}`, { cookie: admin.cookie, method: 'DELETE' });
     await request('/api/iot/devices', { cookie: admin.cookie });
+  });
+  await t.test('IoT portal (vg.sulingkarya.site): host-gated login, role-scoped access, token view/regenerate', async () => {
+    const IOT_HOST = 'vg.sulingkarya.site';
+    // Admin membuat akun khusus portal IoT.
+    const created = (await request('/api/users', { cookie: admin.cookie, method: 'POST', body: { name: 'Operator Vertical Garden', username: 'operator.vg', role: 'iot', password: 'KataSandiIot123' }, status: 201 })).body;
+    assert.equal(created.role, 'iot');
+    credentials.set('operator.vg', 'KataSandiIot123');
+    // Akun role 'iot' TIDAK bisa login di host utama (sulingkarya.site).
+    await request('/api/auth/login', { method: 'POST', body: { username: 'operator.vg', password: 'KataSandiIot123' }, status: 403 });
+    // Akun biasa (admin) TIDAK bisa login di host portal IoT.
+    await request('/api/auth/login', { method: 'POST', body: { username: 'azzam.syaiful', password: credentials.get('azzam.syaiful') }, host: IOT_HOST, status: 403 });
+    // Akun 'iot' BISA login di host portal IoT.
+    const iotLogin = await login('operator.vg', true, IOT_HOST);
+    assert.equal(iotLogin.user.role, 'iot');
+    const iotCookie = iotLogin.cookie;
+    // Akun 'iot' bisa kelola perangkat IoT (sama kayak BPH/superadmin) -- buat device lalu lihat token.
+    const device = (await request('/api/iot/devices', { cookie: iotCookie, host: IOT_HOST, method: 'POST', body: { name: 'Pompa Portal Uji', location: '', mode: 'off' } })).body;
+    assert.equal(typeof device.token, 'string');
+    const viewed = (await request(`/api/iot/devices/${device.id}/token`, { cookie: iotCookie, host: IOT_HOST })).body;
+    assert.equal(viewed.token, device.token); // token tersimpan plaintext, bisa dilihat ulang tanpa regenerasi.
+    const regenerated = (await request(`/api/iot/devices/${device.id}/regenerate-token`, { cookie: iotCookie, host: IOT_HOST, method: 'POST' })).body;
+    assert.notEqual(regenerated.token, device.token);
+    const viewedAfterRegen = (await request(`/api/iot/devices/${device.id}/token`, { cookie: iotCookie, host: IOT_HOST })).body;
+    assert.equal(viewedAfterRegen.token, regenerated.token);
+    // Akun 'iot' TIDAK bisa akses fitur lain (mis. keuangan, anggota) meski endpoint dipanggil langsung.
+    await request('/api/finance', { cookie: iotCookie, host: IOT_HOST, status: 403 });
+    await request('/api/users', { cookie: iotCookie, host: IOT_HOST, status: 403 });
+    await request('/api/activities', { cookie: iotCookie, host: IOT_HOST, status: 403 });
+    // Sesi login 'iot' yang dicoba dipakai lewat host utama ditolak (pertahanan berlapis di middleware auth).
+    await request('/api/iot/devices', { cookie: iotCookie, status: 401 });
+    // Bersih-bersih.
+    await request(`/api/iot/devices/${device.id}`, { cookie: admin.cookie, method: 'DELETE' });
   });
   await t.test('login endpoint rate limits repeated failures with JSON errors', async () => {
     let limited = false;
