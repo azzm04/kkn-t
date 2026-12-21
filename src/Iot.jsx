@@ -42,25 +42,47 @@ function dateTime(value) {
   });
 }
 
-// Token perangkat hanya pernah ditampilkan SEKALI (saat dibuat/diregenerasi) --
-// server tidak pernah menyimpannya dalam bentuk yang bisa ditampilkan lagi.
-function TokenReveal({ token, onClose }) {
+// Token perangkat bisa dilihat kapan saja lewat tombol "Lihat token" --
+// server menyimpan nilainya (bukan cuma hash) supaya tidak perlu diregenerasi
+// setiap kali pengurus lupa mencatatnya.
+function TokenReveal({ token, onClose, onRegenerate, busy }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     await navigator.clipboard.writeText(token);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
+  if (!token) {
+    return (
+      <div className="notice info token-reveal">
+        <KeyRound size={19} aria-hidden="true" />
+        <div className="token-reveal-text">
+          <strong>Token belum tersimpan.</strong>
+          <p>
+            Perangkat ini dibuat sebelum fitur "Lihat token" tersedia, jadi tokennya
+            belum disimpan. Buat token baru sekali ini — token lama (yang mungkin
+            sudah ditempel di ESP32) akan langsung berhenti berfungsi.
+          </p>
+        </div>
+        <div className="token-reveal-actions">
+          <Button type="button" variant="secondary" onClick={onRegenerate} disabled={busy}>
+            <KeyRound size={16} /> Buat token baru
+          </Button>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            <X size={16} /> Tutup
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="notice info token-reveal">
       <KeyRound size={19} aria-hidden="true" />
       <div className="token-reveal-text">
-        <strong>Token perangkat (catat sekarang, tidak akan ditampilkan lagi):</strong>
+        <strong>Token perangkat:</strong>
         <code className="token-value">{token}</code>
         <p>
           Tempelkan token ini ke firmware ESP32 (header <code>X-Device-Token</code>).
-          Jika hilang, buat token baru lewat tombol "Buat ulang token" — token lama
-          langsung berhenti berfungsi.
         </p>
       </div>
       <div className="token-reveal-actions">
@@ -209,14 +231,19 @@ function DeviceForm({ device, onClose, onSaved }) {
 
 function DeviceCard({ device, onEdit, onChanged }) {
   const s = useSubmit();
-  const [revealedToken, setRevealedToken] = useState(null);
+  const [tokenPanel, setTokenPanel] = useState(null); // null = tersembunyi, { token } = tampil (token bisa "" / null)
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  async function viewToken() {
+    await s.run(async () => {
+      const result = await api(`/iot/devices/${device.id}/token`);
+      setTokenPanel({ token: result.token });
+    });
+  }
   async function regenerateToken() {
     await s.run(async () => {
       const result = await api(`/iot/devices/${device.id}/regenerate-token`, { method: "POST" });
-      setRevealedToken(result.token);
-      onChanged();
+      setTokenPanel({ token: result.token });
     }, "Token baru dibuat.");
   }
   async function remove() {
@@ -264,8 +291,13 @@ function DeviceCard({ device, onEdit, onChanged }) {
         </span>
         <span className="muted">Terakhir lapor: {dateTime(device.lastSeenAt)}</span>
       </div>
-      {revealedToken && (
-        <TokenReveal token={revealedToken} onClose={() => setRevealedToken(null)} />
+      {tokenPanel && (
+        <TokenReveal
+          token={tokenPanel.token}
+          onClose={() => setTokenPanel(null)}
+          onRegenerate={regenerateToken}
+          busy={s.busy}
+        />
       )}
       <ErrorNotice message={s.error} />
       <Success message={s.success} />
@@ -273,8 +305,8 @@ function DeviceCard({ device, onEdit, onChanged }) {
         <Button type="button" variant="secondary" onClick={() => onEdit(device)}>
           <Pencil size={16} /> Atur
         </Button>
-        <Button type="button" variant="secondary" onClick={regenerateToken} disabled={s.busy}>
-          <KeyRound size={16} /> Buat ulang token
+        <Button type="button" variant="secondary" onClick={viewToken} disabled={s.busy}>
+          <KeyRound size={16} /> Lihat token
         </Button>
         {confirmDelete ? (
           <>

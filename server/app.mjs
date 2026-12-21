@@ -820,15 +820,16 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   });
   app.post('/api/iot/devices', auth, changedPassword, (req, res) => {
     if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
-    const data = { ...editableDevice(req.body, null), createdAt: now(), updatedAt: now(), lastSeenAt: null, lastReportedState: null };
     const token = deviceToken();
+    // Token juga disimpan plain text di kolom data (selain tokenHash untuk
+    // lookup cepat saat device polling) supaya pengurus bisa melihatnya lagi
+    // kapan saja lewat tombol "Lihat token", tidak hanya sekali saat dibuat.
+    const data = { ...editableDevice(req.body, null), token, createdAt: now(), updatedAt: now(), lastSeenAt: null, lastReportedState: null };
     const result = atomic(() => {
       const inserted = db.prepare('INSERT INTO iot_devices(tokenHash,data) VALUES (?,?)').run(digest(token), JSON.stringify(data));
       return db.prepare('SELECT id,data FROM iot_devices WHERE id=?').get(Number(inserted.lastInsertRowid));
     });
     audit(req.user.id, 'iot_device.create', 'iot_device', Number(result.id), { name: data.name });
-    // Token mentah cuma pernah dikirim SEKALI, saat baru dibuat -- tidak pernah
-    // disimpan dalam bentuk plain text, jadi tidak bisa ditampilkan lagi nanti.
     res.json({ ...deviceView(result), token });
   });
   app.put('/api/iot/devices/:id', auth, changedPassword, (req, res) => {
@@ -843,10 +844,21 @@ export function createApp({ dataDir = process.env.DATA_DIR || path.join(root, 'd
   app.post('/api/iot/devices/:id/regenerate-token', auth, changedPassword, (req, res) => {
     if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
     const row = iotDevice(req.params.id);
+    const existing = JSON.parse(row.data);
     const token = deviceToken();
-    db.prepare('UPDATE iot_devices SET tokenHash=? WHERE id=?').run(digest(token), row.id);
+    const data = { ...existing, token };
+    db.prepare('UPDATE iot_devices SET tokenHash=?, data=? WHERE id=?').run(digest(token), JSON.stringify(data), row.id);
     audit(req.user.id, 'iot_device.regenerate_token', 'iot_device', Number(row.id), {});
-    res.json({ ...deviceView(row), token });
+    res.json({ ...deviceView({ id: row.id, data: JSON.stringify(data) }), token });
+  });
+  // Lihat ulang token perangkat (plain text, tersimpan di kolom data) --
+  // dipakai tombol "Lihat token" di halaman web, tidak perlu regenerasi.
+  app.get('/api/iot/devices/:id/token', auth, (req, res) => {
+    if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
+    const row = iotDevice(req.params.id);
+    const data = JSON.parse(row.data);
+    audit(req.user.id, 'iot_device.view_token', 'iot_device', Number(row.id), {});
+    res.json({ token: data.token || null });
   });
   app.delete('/api/iot/devices/:id', auth, changedPassword, (req, res) => {
     if (!privileged(req.user)) fail(403, 'Hanya pengurus yang dapat mengelola perangkat IoT.');
