@@ -232,57 +232,105 @@ function DeviceForm({ device, onClose, onSaved }) {
   );
 }
 
-// Riwayat nyala/mati: 50 event terakhir dari /api/iot/devices/:id/events,
-// expand/collapse biar kartu tidak selalu panjang. Dipakai di dashboard
-// utama DAN portal IoT standalone (vg.sulingkarya.site) lewat komponen yang sama.
+// Timeline visual nyala/mati: dihitung dari rentang antar-event (bukan cuma
+// titik waktu individual) -- tiap segmen warna lebar-nya proporsional dengan
+// durasi state itu berlangsung, jadi kelihatan pola on/off-nya sekilas tanpa
+// harus baca daftar teks satu-satu.
+function HistoryChart({ events }) {
+  if (!events || events.length === 0) return null;
+  // Event dari server terurut DESC (terbaru dulu) -- dibalik jadi ASC supaya
+  // bisa dihitung durasi tiap segmen dari waktu mulai ke waktu berikutnya.
+  const asc = [...events].reverse();
+  const now = Date.now();
+  const segments = asc
+    .map((e, i) => {
+      const start = Date.parse(e.createdAt);
+      const end = i + 1 < asc.length ? Date.parse(asc[i + 1].createdAt) : now;
+      return { state: e.actualState, start, end, duration: Math.max(end - start, 0) };
+    })
+    .filter((seg) => seg.duration > 0);
+  const total = segments.reduce((sum, seg) => sum + seg.duration, 0);
+  if (total <= 0) return null;
+  const onDuration = segments.filter((s) => s.state === "on").reduce((sum, s) => sum + s.duration, 0);
+  const onPercent = Math.round((onDuration / total) * 100);
+
+  return (
+    <div className="iot-chart">
+      <div className="iot-chart-bar" role="img" aria-label={`Riwayat nyala/mati: ${onPercent}% menyala pada rentang yang tercatat`}>
+        {segments.map((seg, i) => (
+          <span
+            key={i}
+            className={seg.state === "on" ? "iot-chart-seg-on" : "iot-chart-seg-off"}
+            style={{ flex: `${seg.duration} 0 0` }}
+            title={`${seg.state === "on" ? "Menyala" : "Mati"}: ${dateTime(new Date(seg.start).toISOString())} — ${dateTime(new Date(seg.end).toISOString())}`}
+          />
+        ))}
+      </div>
+      <div className="iot-chart-legend">
+        <span>
+          <span className="iot-chart-dot iot-chart-seg-on" /> Menyala ({onPercent}%)
+        </span>
+        <span>
+          <span className="iot-chart-dot iot-chart-seg-off" /> Mati ({100 - onPercent}%)
+        </span>
+        <span className="muted">
+          Sejak {dateTime(new Date(segments[0].start).toISOString())}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// Riwayat nyala/mati: 50 event terakhir dari /api/iot/devices/:id/events --
+// timeline visual selalu tampil begitu dimuat, daftar teks detail bisa
+// dibuka/tutup. Dipakai di dashboard utama DAN portal IoT standalone
+// (vg.sulingkarya.site) lewat komponen yang sama.
 function DeviceHistory({ deviceId }) {
   const [open, setOpen] = useState(false);
   const [events, setEvents] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!open || events !== null) return;
     api(`/iot/devices/${deviceId}/events`)
       .then(setEvents)
       .catch((e) => setError(e.message));
-  }, [open, deviceId, events]);
+  }, [deviceId]);
 
   return (
     <div className="iot-history">
-      <button
-        type="button"
-        className="iot-history-toggle"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-      >
-        <History size={15} aria-hidden="true" /> Riwayat nyala/mati
-        {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-      </button>
-      {open && (
+      <ErrorNotice message={error} />
+      {events === null && !error && <p className="muted">Memuat riwayat…</p>}
+      {events && events.length === 0 && (
+        <p className="muted">Belum ada riwayat nyala/mati.</p>
+      )}
+      {events && events.length > 0 && <HistoryChart events={events} />}
+      {events && events.length > 0 && (
+        <button
+          type="button"
+          className="iot-history-toggle"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+        >
+          <History size={15} aria-hidden="true" /> Lihat log lengkap
+          {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </button>
+      )}
+      {open && events && (
         <div className="iot-history-list">
-          <ErrorNotice message={error} />
-          {events === null && !error && (
-            <p className="muted">Memuat riwayat…</p>
-          )}
-          {events && events.length === 0 && (
-            <p className="muted">Belum ada riwayat nyala/mati.</p>
-          )}
-          {events && events.length > 0 && (
-            <ul>
-              {events.map((e) => (
-                <li key={e.id} className="iot-history-item">
-                  <span
-                    className={
-                      e.actualState === "on" ? "iot-state-on" : "iot-state-off"
-                    }
-                  >
-                    {e.actualState === "on" ? "MENYALA" : "MATI"}
-                  </span>
-                  <span className="muted">{dateTime(e.createdAt)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul>
+            {events.map((e) => (
+              <li key={e.id} className="iot-history-item">
+                <span
+                  className={
+                    e.actualState === "on" ? "iot-state-on" : "iot-state-off"
+                  }
+                >
+                  {e.actualState === "on" ? "MENYALA" : "MATI"}
+                </span>
+                <span className="muted">{dateTime(e.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

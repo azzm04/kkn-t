@@ -4662,6 +4662,46 @@ h1, h2, .public-stat strong, .not-found-number, .metric-card strong { font-varia
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.04);
 }
+.iot-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.iot-chart-bar {
+  display: flex;
+  width: 100%;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.06);
+}
+.iot-chart-bar span {
+  min-width: 2px;
+}
+.iot-chart-seg-on {
+  background: #45603b;
+}
+.iot-chart-seg-off {
+  background: #c9c9b4;
+}
+.iot-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+}
+.iot-chart-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.iot-chart-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
 /* --- Portal IoT standalone (vg.sulingkarya.site) ------------------------ */
 .iot-portal-shell {
   min-height: 100vh;
