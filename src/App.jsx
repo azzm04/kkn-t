@@ -54,7 +54,6 @@ import { Dashboard, MyAttendance, Login } from "./Workspace";
 import { Finance, FinanceEditor } from "./Finance";
 import { NotificationCenter } from "./Notifications";
 import { AttendanceReport } from "./AttendanceReport";
-import { IotDevices } from "./Iot";
 import {
   Users as UserList,
   UserEditor,
@@ -77,7 +76,6 @@ function RouteFocus() {
       "/app/absensi": "Kehadiran saya",
       "/app/rekap-kehadiran": "Rekap kehadiran",
       "/app/anggaran": "Keuangan",
-      "/app/iot": "Perangkat IoT",
       "/app/pengguna": "Anggota & akses",
       "/app/pengaturan": "Pengaturan",
     };
@@ -346,10 +344,15 @@ function SidebarContent({ collapsed = false }) {
           </NavLink>
         )}
         {["superadmin", "bph"].includes(user.role) && (
-          <NavLink to="/app/iot" title={collapsed ? "Perangkat IoT" : undefined}>
+          <a
+            href="https://vg.sulingkarya.site"
+            target="_blank"
+            rel="noopener noreferrer"
+            title={collapsed ? "Perangkat IoT" : undefined}
+          >
             <Droplets size={19} />
             <span className="sidebar-nav-label">Perangkat IoT</span>
-          </NavLink>
+          </a>
         )}
         {user.role === "superadmin" && (
           <>
@@ -597,9 +600,6 @@ export default function App() {
                 <Route path="anggaran" element={<Finance />} />
                 <Route path="anggaran/baru" element={<FinanceEditor />} />
                 <Route path="anggaran/:id/edit" element={<FinanceEditor />} />
-                <Route element={<Protected bph />}>
-                  <Route path="iot" element={<IotDevices />} />
-                </Route>
                 <Route path="pengaturan" element={<AccountSettings />} />
                 <Route element={<Protected admin />}>
                   <Route path="pengguna" element={<UserList />} />
