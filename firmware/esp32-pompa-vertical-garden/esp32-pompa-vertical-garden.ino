@@ -3,17 +3,30 @@
   ========================================================
 
   Cara kerja: ESP32 TIDAK pernah menerima koneksi masuk (device ada di
-  belakang NAT WiFi rumah/kos). Sebaliknya, device ini yang secara berkala
-  (polling) menghubungi server di sulingkarya.site untuk bertanya "state
-  apa yang seharusnya sekarang?" -- server menjawab berdasarkan mode yang
-  diatur lewat halaman web (Perangkat IoT -> Atur).
+  belakang NAT WiFi rumah/kos/kampus). Sebaliknya, device ini yang secara
+  berkala (polling) menghubungi server di sulingkarya.site untuk bertanya
+  "state apa yang seharusnya sekarang?" -- server menjawab berdasarkan mode
+  yang diatur lewat halaman web (Perangkat IoT -> Atur).
 
-  SEBELUM UPLOAD, ISI 3 HAL INI:
-    1. WIFI_SSID / WIFI_PASSWORD -- WiFi tempat ESP32 akan terhubung.
+  SEBELUM UPLOAD, ISI BAGIAN DI BAWAH SESUAI JENIS WIFI YANG DIPAKAI:
+    0. USE_WPA2_ENTERPRISE -- true kalau WiFi-nya tipe kampus (harus isi
+       username + password, mis. UNDIPConnect/eduroam). false kalau WiFi
+       rumah/kos/hotspot HP biasa (cukup 1 password untuk semua orang).
+    1. WIFI_SSID -- nama WiFi (SSID).
+       - WPA2-Enterprise: isi EAP_IDENTITY / EAP_USERNAME / EAP_PASSWORD.
+       - WiFi biasa: isi WIFI_PASSWORD.
     2. DEVICE_TOKEN -- token yang didapat SEKALI saat device dibuat/
        diregenerasi di halaman web (https://sulingkarya.site/app/iot).
        Token berbentuk "dev_xxxxxxxxxxxxx".
     3. RELAY_PIN -- pin GPIO yang terhubung ke modul relay.
+
+  CATATAN PENTING soal WiFi kampus:
+    - WPA2-Enterprise (UNDIPConnect/eduroam) BISA dipakai lewat kode ini
+      (pakai ESP-IDF WPA2-Enterprise API, protokol PEAP/MSCHAPv2 -- yang
+      paling umum dipakai kampus).
+    - WiFi dengan CAPTIVE PORTAL (harus buka browser & klik "Setuju" dulu,
+      tanpa login user/password) TETAP TIDAK BISA dipakai ESP32 -- beda
+      kasus dari WPA2-Enterprise.
 
   WIRING (relay module aktif-LOW, umum dipakai untuk modul relay 1-channel):
     ESP32 GPIO (RELAY_PIN) -> IN  (modul relay)
@@ -27,17 +40,55 @@
   Library yang dibutuhkan (install via Arduino Library Manager):
     - ArduinoJson (by Benoit Blanchon) -- untuk parse balasan JSON server.
   Board: "ESP32 Dev Module" (esp32 by Espressif Systems, via Boards Manager).
+  esp_wpa2.h / esp_eap_client.h sudah bawaan core ESP32, tidak perlu
+  diinstall terpisah.
 */
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 
+// Lapisan kompatibilitas WPA2-Enterprise: core ESP32 Arduino versi baru
+// (3.x ke atas) memindahkan API ini dari esp_wpa2.h ke esp_eap_client.h
+// dengan nama fungsi baru. Blok di bawah otomatis pakai yang tersedia,
+// jadi kode ini tetap compile di core lama maupun baru tanpa diubah.
+#if __has_include(<esp_eap_client.h>)
+  #include <esp_eap_client.h>
+  #define EAP_SET_IDENTITY(v) esp_eap_client_set_identity((const uint8_t*)(v), strlen(v))
+  #define EAP_SET_USERNAME(v) esp_eap_client_set_username((const uint8_t*)(v), strlen(v))
+  #define EAP_SET_PASSWORD(v) esp_eap_client_set_password((const uint8_t*)(v), strlen(v))
+  #define EAP_ENABLE()        esp_wifi_sta_enterprise_enable()
+#else
+  #include <esp_wpa2.h>
+  #define EAP_SET_IDENTITY(v) esp_wifi_sta_wpa2_ent_set_identity((const uint8_t*)(v), strlen(v))
+  #define EAP_SET_USERNAME(v) esp_wifi_sta_wpa2_ent_set_username((const uint8_t*)(v), strlen(v))
+  #define EAP_SET_PASSWORD(v) esp_wifi_sta_wpa2_ent_set_password((const uint8_t*)(v), strlen(v))
+  #define EAP_ENABLE()        esp_wifi_sta_wpa2_ent_enable()
+#endif
+
+// ---------------------------------------------------------------------
+// 0) TIPE WIFI
+// ---------------------------------------------------------------------
+// true  = WiFi kampus WPA2-Enterprise (UNDIPConnect/eduroam, minta username
+//         & password saat connect dari HP/laptop).
+// false = WiFi rumah/kos/hotspot HP biasa (cukup 1 password untuk semua).
+#define USE_WPA2_ENTERPRISE true
+
 // ---------------------------------------------------------------------
 // 1) ISI WIFI
 // ---------------------------------------------------------------------
-const char* WIFI_SSID     = "NAMA_WIFI_KAMU";
+const char* WIFI_SSID = "UNDIPConnect"; // ganti kalau nama SSID beda
+
+// --- Dipakai HANYA jika USE_WPA2_ENTERPRISE = false ---
 const char* WIFI_PASSWORD = "PASSWORD_WIFI_KAMU";
+
+// --- Dipakai HANYA jika USE_WPA2_ENTERPRISE = true ---
+// Identity & username biasanya SAMA, isi dengan NIM/username UNDIPConnect
+// kamu (tanpa "@undip.ac.id" dulu -- kalau gagal connect, coba tambahkan
+// domainnya, mis. "nim@students.undip.ac.id", sesuai aturan kampus).
+const char* EAP_IDENTITY = "USERNAME_UNDIPCONNECT_KAMU";
+const char* EAP_USERNAME = "USERNAME_UNDIPCONNECT_KAMU";
+const char* EAP_PASSWORD = "PASSWORD_UNDIPCONNECT_KAMU";
 
 // ---------------------------------------------------------------------
 // 2) ISI TOKEN DEVICE (didapat dari halaman web, sekali tampil saat dibuat)
@@ -91,8 +142,20 @@ void loop() {
 
 void connectWifi() {
   Serial.printf("Menghubungkan ke WiFi \"%s\"...\n", WIFI_SSID);
+  WiFi.disconnect(true);
   WiFi.mode(WIFI_STA);
+
+#if USE_WPA2_ENTERPRISE
+  Serial.println("Mode: WPA2-Enterprise (WiFi kampus)");
+  EAP_SET_IDENTITY(EAP_IDENTITY);
+  EAP_SET_USERNAME(EAP_USERNAME);
+  EAP_SET_PASSWORD(EAP_PASSWORD);
+  EAP_ENABLE();
+  WiFi.begin(WIFI_SSID);
+#else
+  Serial.println("Mode: WiFi biasa (password tunggal)");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+#endif
 
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) {
